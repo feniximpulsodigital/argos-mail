@@ -213,7 +213,8 @@ export type UsageReportBody = z.infer<typeof usageReportBodySchema>;
 // ---------------------------------------------------------------------------------------------
 // Tabela de rotas
 
-const emptyResponse = z.object({ ok: z.literal(true) });
+export const okResponseSchema = z.object({ ok: z.literal(true) });
+const emptyResponse = okResponseSchema;
 
 export const engineInternalRoutes = {
   health: { method: 'GET', path: '/internal/health', response: healthResponseSchema },
@@ -241,7 +242,16 @@ export const engineInternalRoutes = {
   },
 } as const;
 
+/**
+ * Rotas do master chamadas pelos engines. Assinadas com o segredo do silo; o master acha o segredo
+ * pelo `tenant_id` do corpo antes de conferir a assinatura.
+ */
 export const masterInternalRoutes = {
-  heartbeat: { method: 'POST', path: '/api/heartbeat', body: heartbeatBodySchema, response: emptyResponse },
-  usageReport: { method: 'POST', path: '/api/usage-reports', body: usageReportBodySchema, response: emptyResponse },
+  heartbeat: { method: 'POST', path: '/internal/heartbeat', body: heartbeatBodySchema, response: emptyResponse },
+  usageReport: {
+    method: 'POST',
+    path: '/internal/usage-reports',
+    body: usageReportBodySchema,
+    response: emptyResponse,
+  },
 } as const;

@@ -25,6 +25,16 @@
       "@argos/source": "./src/internal-api/index.ts",
       "types": "./dist/internal-api/index.d.ts",
       "default": "./dist/internal-api/index.js"
+    },
+    "./documents": {
+      "@argos/source": "./src/documents.ts",
+      "types": "./dist/documents.d.ts",
+      "default": "./dist/documents.js"
+    },
+    "./ids": {
+      "@argos/source": "./src/ids.ts",
+      "types": "./dist/ids.d.ts",
+      "default": "./dist/ids.js"
     }
   },
   "files": [

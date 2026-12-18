@@ -18,6 +18,49 @@ export function sendProblem(reply: FastifyReply, problem: ProblemDetails): Fasti
     .send({ type: 'about:blank', ...problem });
 }
 
+/**
+ * Erro de domínio que vira uma resposta problem+json. Services lançam; o error handler responde.
+ * Ex.: `throw new HttpProblem({ status: 409, title: 'Slug em uso' })`.
+ */
+export class HttpProblem extends Error {
+  override readonly name = 'HttpProblem';
+  readonly problem: ProblemDetails;
+
+  constructor(problem: ProblemDetails) {
+    super(problem.detail ?? problem.title);
+    this.problem = problem;
+  }
+}
+
+export const problems = {
+  badRequest: (detail: string) => new HttpProblem({ status: 400, title: 'Requisição inválida', detail }),
+  unauthorized: (detail = 'Credencial ausente ou inválida') =>
+    new HttpProblem({ status: 401, title: 'Não autenticado', detail }),
+  forbidden: (requiredPermission: string, detail = 'Seu papel não permite esta ação') =>
+    new HttpProblem({ status: 403, title: 'Sem permissão', detail, required_permission: requiredPermission }),
+  notFound: (detail: string) => new HttpProblem({ status: 404, title: 'Não encontrado', detail }),
+  conflict: (detail: string) => new HttpProblem({ status: 409, title: 'Conflito', detail }),
+  unprocessable: (detail: string, errors?: ValidationIssue[]) =>
+    new HttpProblem({ status: 422, title: 'Dados inválidos', detail, ...(errors ? { errors } : {}) }),
+  tooManyRequests: (detail: string) => new HttpProblem({ status: 429, title: 'Muitas tentativas', detail }),
+};
+
+export interface ValidationIssue {
+  path: string;
+  message: string;
+}
+
+/** Reconhece um ZodError sem depender do Zod (o server-kit não o importa). */
+function zodIssues(error: unknown): ValidationIssue[] | null {
+  if (!(error instanceof Error) || error.name !== 'ZodError') return null;
+  const issues = (error as Error & { issues?: unknown }).issues;
+  if (!Array.isArray(issues)) return null;
+  return issues.map((issue: { path?: PropertyKey[]; message?: string }) => ({
+    path: (issue.path ?? []).map(String).join('.'),
+    message: issue.message ?? 'inválido',
+  }));
+}
+
 export function sendNotFound(request: FastifyRequest, reply: FastifyReply): FastifyReply {
   return sendProblem(reply, { status: 404, title: 'Não encontrado', detail: `${request.method} ${request.url}` });
 }
@@ -33,6 +76,19 @@ export function registerProblemHandlers(
   app.setNotFoundHandler(notFound);
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof HttpProblem) return sendProblem(reply, error.problem);
+    const issues = zodIssues(error);
+    if (issues) {
+      return sendProblem(reply, {
+        status: 422,
+        title: 'Dados inválidos',
+        detail: 'Confira os campos.',
+        errors: issues,
+      });
+    }
+    if (error.code === 'FST_ERR_RATE_LIMIT' || error.statusCode === 429) {
+      return sendProblem(reply, { status: 429, title: 'Muitas tentativas', detail: error.message });
+    }
     const status = error.statusCode ?? 500;
     if (status >= 500) {
       request.log.error({ err: error }, 'erro interno');
