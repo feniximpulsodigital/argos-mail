@@ -11,6 +11,11 @@ allowBuilds:
   protobufjs: false
   ssh2: false
 
+# pg-boss 12.43.0 foi publicado há menos tempo que a idade mínima de release do pnpm; liberado
+# nominalmente (licença MIT conferida pelo check:licenses).
+minimumReleaseAgeExclude:
+  - pg-boss@12.43.0
+
 # O Astro traz o sharp como dependência opcional; ele embute libvips (LGPL-3.0), proibida pelo ADR-0008.
 overrides:
   '*>sharp:optional': '-'
