@@ -22,12 +22,12 @@ Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUD
 
 ### Respondidas em 2026-12-18 (afetavam a Fase 1)
 
-| #   | Pergunta              | Decisão do dono                                                                                                                                                                                                                                                                                   |
-| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1  | Allowlist de licenças | Ampliada com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0**; **MPL-2.0 só em ferramenta de build**, com exceção nominal por pacote ([ADR-0008](adr/0008-politica-de-licencas.md)).                                                                                                            |
-| P2  | S3 local de dev       | **SeaweedFS** (Apache-2.0) no lugar do MinIO.                                                                                                                                                                                                                                                     |
-| P3  | Código e CI           | **GitHub + GitHub Actions + GHCR.** O repositório remoto ainda não existe: tudo é preparado localmente; remoto e push só quando o dono pedir.                                                                                                                                                     |
-| P4  | Versão do Node        | Aprovado "Node 24", mas a recomendação partiu de um erro meu: em dezembro/2026 a LTS ativa é o **Node 26** (o 24 está em manutenção). Fixado em **Node 26**, conforme a espec. ("Node.js LTS"). Enquanto o host tiver Node 22, os comandos rodam no container `node:26` via `scripts/toolbox.sh`. |
+| #   | Pergunta              | Decisão do dono                                                                                                                                                                                                                                            |
+| --- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | Allowlist de licenças | Ampliada com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0**; **MPL-2.0 só em ferramenta de build**, com exceção nominal por pacote ([ADR-0008](adr/0008-politica-de-licencas.md)).                                                                     |
+| P2  | S3 local de dev       | **SeaweedFS** (Apache-2.0) no lugar do MinIO.                                                                                                                                                                                                              |
+| P3  | Código e CI           | **GitHub + GitHub Actions + GHCR.** Repositório `feniximpulsodigital/argos-mail`, criado pelo dono em 2026-12-18.                                                                                                                                          |
+| P4  | Versão do Node        | Aprovado "Node 24", mas a recomendação partiu de um erro meu: em dezembro/2026 a LTS ativa é o **Node 26** (o 24 está em manutenção). Fixado em **Node 26**, conforme a espec. ("Node.js LTS"). O dono autorizou instalar o Node 26 no host em 2026-12-18. |
 
 ### Para responder quando a fase chegar (já previstas na seção 10.2 da espec. ou encontradas na leitura)
 
@@ -99,7 +99,7 @@ Critérios de aceite:
 - [x] `pnpm dev:infra` sobe todos os serviços; Mailpit acessível em `localhost:8025`.
 - [x] `docker build` de master e engine conclui; `GET /health` responde 200 nos containers.
 - [x] Testes de HMAC e do contrato da API interna verdes.
-- [ ] CI verde no primeiro push (pendente: o repositório remoto ainda não existe).
+- [x] CI verde no primeiro push ([execução](https://github.com/feniximpulsodigital/argos-mail/actions/runs/50386290724)).
 
 ### Resultado da Fase 1 (2026-12-18)
 
@@ -114,7 +114,7 @@ Critérios de aceite:
   - o S3 de dev é o SeaweedFS (P2);
   - a toolbox `node:26` (`scripts/toolbox.sh`) supre a falta do Node 26 no host;
   - o `sharp` é removido por override do pnpm.
-- **Pendências:** CI no GitHub (sem remoto), `pnpm e2e` (entra com o primeiro fluxo E2E da Fase 2).
+- **Pendências:** `pnpm e2e` (entra com o primeiro fluxo E2E da Fase 2).
 
 ## Fase 2 — Master: núcleo
 

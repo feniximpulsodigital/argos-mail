@@ -63,23 +63,23 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 
 ## 4. Comandos
 
-| Comando                                                                     | O que faz                                                                                                                       |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `npm i -g pnpm && pnpm install`                                             | Instala dependências (o pnpm respeita a versão fixada em `packageManager`; o Node 26 não traz mais o corepack)                  |
-| `scripts/toolbox.sh <comando>`                                              | Roda qualquer comando abaixo num container `node:26` (enquanto o host não tiver Node 26). Ex.: `scripts/toolbox.sh pnpm verify` |
-| `pnpm dev:infra` / `pnpm dev:infra:down`                                    | Sobe / derruba o compose de dev (Postgres master e silo, Mailpit, Traefik, SeaweedFS)                                           |
-| `pnpm --filter @argos/engine dev`                                           | Engine com hot reload (lê `apps/engine/.env`); `dev:web` sobe o console no Vite                                                 |
-| `pnpm --filter @argos/master dev`                                           | Master com hot reload (lê `apps/master/.env`); `dev:web` sobe o painel no Vite                                                  |
-| `pnpm --filter @argos/site dev`                                             | Site de vendas (Astro)                                                                                                          |
-| `pnpm typecheck`                                                            | `tsc` em todos os pacotes (e `astro check` no site)                                                                             |
-| `pnpm lint`                                                                 | ESLint (regras com tipo) + Prettier (checagem); `pnpm format` corrige a formatação                                              |
-| `pnpm test`                                                                 | Testes unitários (Vitest, `*.test.ts`)                                                                                          |
-| `pnpm test:integration`                                                     | Integração com PostgreSQL real (Testcontainers, `*.int.test.ts`; exige Docker)                                                  |
-| `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                                           |
-| `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                                       |
-| `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                                          |
-| `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                                              |
-| `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                                 |
+| Comando                                                                     | O que faz                                                                                                      |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `npm i -g pnpm && pnpm install`                                             | Instala dependências (o pnpm respeita a versão fixada em `packageManager`; o Node 26 não traz mais o corepack) |
+| `scripts/toolbox.sh <comando>`                                              | Alternativa: roda qualquer comando abaixo num container `node:26`. Ex.: `scripts/toolbox.sh pnpm verify`       |
+| `pnpm dev:infra` / `pnpm dev:infra:down`                                    | Sobe / derruba o compose de dev (Postgres master e silo, Mailpit, Traefik, SeaweedFS)                          |
+| `pnpm --filter @argos/engine dev`                                           | Engine com hot reload (lê `apps/engine/.env`); `dev:web` sobe o console no Vite                                |
+| `pnpm --filter @argos/master dev`                                           | Master com hot reload (lê `apps/master/.env`); `dev:web` sobe o painel no Vite                                 |
+| `pnpm --filter @argos/site dev`                                             | Site de vendas (Astro)                                                                                         |
+| `pnpm typecheck`                                                            | `tsc` em todos os pacotes (e `astro check` no site)                                                            |
+| `pnpm lint`                                                                 | ESLint (regras com tipo) + Prettier (checagem); `pnpm format` corrige a formatação                             |
+| `pnpm test`                                                                 | Testes unitários (Vitest, `*.test.ts`)                                                                         |
+| `pnpm test:integration`                                                     | Integração com PostgreSQL real (Testcontainers, `*.int.test.ts`; exige Docker)                                 |
+| `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                          |
+| `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                      |
+| `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                         |
+| `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                             |
+| `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                |
 
 Ainda não existem (entram nas fases indicadas): `pnpm e2e` com Playwright (Fase 2) e `pnpm seed` (Fases 2 e 4).
 
@@ -146,9 +146,8 @@ Ainda não existem (entram nas fases indicadas): `pnpm e2e` com Playwright (Fase
 
 ## 6. Ambiente local
 
-- Windows 11 + Docker Desktop (precisa estar aberto). O Node do host é 22; o projeto exige **Node 26 LTS**
-  (`.nvmrc`, `engines`). Até instalar o 26, use `scripts/toolbox.sh` (sincroniza o código num volume e
-  devolve ao host o lockfile, os `package.json` e as migrations geradas).
+- Windows 11 + Docker Desktop (precisa estar aberto) + **Node 26 LTS** e pnpm 12 instalados no host
+  (`.nvmrc`, `engines`). `scripts/toolbox.sh` roda os mesmos comandos num container `node:26`, se preciso.
 - Pacotes internos exportam a condição `@argos/source` (código-fonte TS): testes, Vite e `node --conditions`
   usam o fonte direto; o build e a produção usam `dist/`.
 - Mailpit: `http://localhost:8025` · painel do Traefik: `http://localhost:8080` · S3 local: `http://localhost:8333`
