@@ -1,0 +1,305 @@
+# Argos Mail — Plano de execução
+
+Status: **proposta, aguardando aprovação do dono** · Data: 2026-12-18
+Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUDE.md) · [ADRs](adr/README.md)
+
+## Como ler este plano
+
+- O trabalho segue as fases da seção 9 da especificação. **Cada fase termina com uma parada:** mostro o que
+  foi feito, como testar e a saída real de `pnpm verify`, e só sigo com o OK do dono.
+- Cada fase tem **tarefas** (viram commits pequenos) e **critérios de aceite** (o que precisa ser
+  demonstrável). Um critério só conta com a saída real do comando ou o roteiro manual executado.
+- **"Definição de pronto" vale para toda tarefa:** typecheck, lint, testes (unitários + integração do que
+  foi tocado) e build verdes; licenças verificadas; nenhum segredo no diff; ADR novo ou atualizado se
+  houve decisão de arquitetura.
+- Antes de cada integração externa (Asaas, Easypanel, AWS, MCP, Claude, OpenAI, Gemini, Cloudflare) há uma
+  tarefa explícita **"conferir documentação atual"**, cujo resultado vai para `docs/integracoes/<nome>.md`
+  (endpoints, campos e limites confirmados, com data e link). O código só é escrito depois.
+
+---
+
+## Perguntas pendentes
+
+### Para responder agora (afetam a Fase 1)
+
+| # | Pergunta | Minha recomendação |
+|---|---|---|
+| P1 | **Allowlist de licenças.** A lista da seção 0.2 vai reprovar dependências comuns e inofensivas do ecossistema: `caniuse-lite` (CC-BY-4.0, puxado por Vite/browserslist), pacotes de isaacs como `glob`/`lru-cache` (BlueOak-1.0.0), `argparse` (Python-2.0) e pacotes CC0-1.0. Além disso, `lightningcss` (MPL-2.0) é usado pelo Tailwind v4 no build. Como tratar? | Ampliar a allowlist com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0** (todas permissivas, sem copyleft). **MPL-2.0 só em ferramenta de build** (devDependency que não vai para a imagem), com exceção nominal por pacote registrada no ADR-0008. GPL/LGPL/AGPL/SSPL/BUSL/Elastic/Commons Clause continuam proibidas, sem exceção. Detalhes no [ADR-0008](adr/0008-politica-de-licencas.md). |
+| P2 | **S3 local de dev.** A espec. cita MinIO, que é **AGPL-3.0**. Não é dependência de código, é um container de dev, mas destoa da regra. | Usar **SeaweedFS** (Apache-2.0) no compose de dev, que tem gateway S3 com URL pré-assinada. Se preferir MinIO mesmo assim (só dev, nunca distribuído), registro a exceção no ADR-0008. |
+| P3 | **Hospedagem do código e CI.** Assumo **GitHub** (repositório privado), **GitHub Actions** para o CI e **GHCR** para as imagens. Confirma? Já existe o repositório remoto ou eu só preparo o local? | GitHub + Actions + GHCR. Eu inicializo o git local; o remoto e o push ficam para quando você pedir. |
+| P4 | **Node 24 LTS.** Sua máquina tem Node 22. Fixo o projeto em Node 24 (LTS ativo) e você instala o 24, ou fixo em 22 (manutenção até abril/2027)? | **Node 24.** As imagens Docker usam a mesma versão. |
+
+### Para responder quando a fase chegar (já previstas na seção 10.2 da espec. ou encontradas na leitura)
+
+| Fase | Pergunta |
+|---|---|
+| 3 | Preços finais dos planos (10.2-2) e dados fiscais da NFS-e: código de serviço municipal, alíquota de ISS e regime tributário (10.2-5). |
+| 3 | **Dias de teste × "provisiona no primeiro pagamento".** Um plano com teste grátis (`trial_days > 0`) provisiona antes de pagar? Proposta: sim, o tenant nasce `provisioning` com a primeira cobrança vencendo ao fim do teste; sem pagamento, suspende como qualquer atraso. |
+| 3 | **Crédito de downgrade.** O Asaas não tem um "saldo de crédito" nativo conhecido por mim; a ideia é abater o valor da próxima cobrança gerada da assinatura. Confirmo o mecanismo na documentação e trago a proposta antes de implementar. |
+| 3 | Cortesia que vence: a escolha padrão ao criar é "virar padrão (gera assinatura)" ou "suspender"? |
+| 5 | Região do SES (10.2-3; preferência `sa-east-1`) e liberação da conta para produção. |
+| 8 | Modelo sugerido e provedores no lançamento (10.2-1). |
+| 10 | Plano pago do Easypanel, bucket S3 de backup, DNS na Cloudflare, migração para VPS dedicada, Postgres compartilhado por servidor (10.2-4). Meta do teste de carga. |
+
+---
+
+## Riscos e pontos de atenção identificados na leitura
+
+1. **Ordem do provisionamento × SNS.** A assinatura HTTPS do tópico SNS precisa ser confirmada pelo engine,
+   que só existe depois do passo 4. Ajuste proposto: o passo 3 cria configuration set, tenant SES, tópico e
+   IAM; a **assinatura SNS** é criada depois do `/internal/health` responder (novo passo 5b), e o engine
+   confirma a assinatura sozinho validando a mensagem SNS.
+2. **Capacidade da VPS atual.** Estimativa a confirmar na Fase 10: engine ~200–300 MB + Postgres enxuto
+   ~80–150 MB por silo ocioso. Com ~7,5 GB livres e o bloqueio em 80%, a VPS atual comporta **na ordem de
+   10 a 15 silos** antes de pedir outro servidor ou o Postgres compartilhado (10.2-4). Por isso o engine
+   roda API e workers **no mesmo processo** por padrão (`ENGINE_ROLE=all`), com opção de separar.
+3. **Recursos nativos que precisam ser confirmados** antes da fase correspondente: backup de banco do
+   Easypanel configurável pela API (Fase 2), tenants do SES e associação a identidades/configuration sets
+   (Fase 5), certificado curinga via Cloudflare no Traefik do Easypanel (Fase 10), alteração de cobranças
+   pendentes ao fazer `PUT /subscriptions/{id}` no Asaas (Fase 3). Se algum não existir como descrito,
+   paro e trago alternativas.
+4. **Imagens otimizadas no site Astro.** O serviço de imagem padrão do Astro usa `sharp`, que embute
+   `libvips` (LGPL-3.0, proibida). O site usa o serviço de imagem "passthrough" ou imagens já otimizadas
+   no build, sem `sharp`.
+5. **Transacional suspenso por atraso** pode quebrar o sistema do cliente (recuperação de senha). Os emails
+   de vencimento avisam isso em destaque, como pede a espec.; o dono tem "prazo extra" por cliente.
+
+---
+
+## Fase 1 — Fundação
+
+**Objetivo:** repositório pronto para receber código com qualidade garantida desde o primeiro commit.
+
+Tarefas:
+1. `git init`, `.gitignore`, `.gitattributes` (LF), `.editorconfig`, `.nvmrc`, `LICENSE` proprietária
+   ("todos os direitos reservados").
+2. Monorepo: `pnpm-workspace.yaml`, `turbo.json`, `packageManager` fixado, scripts raiz da tabela do CLAUDE.md.
+3. `packages/config`: tsconfig base estrito, ESLint (flat config + typescript-eslint `strictTypeChecked`,
+   incluindo `no-floating-promises`), Prettier.
+4. Esqueletos compiláveis de `apps/master`, `apps/engine`, `apps/site`, `packages/shared`, `packages/email`,
+   `packages/ui`, cada um com um teste mínimo, `/health` nos servidores.
+5. **Verificação de licenças:** script `pnpm licenses` com `license-checker-rseidelsohn` e a allowlist do
+   ADR-0008; inclui teste que prova que ele **falha** com um pacote de licença proibida (fixture).
+6. `infra/dev/compose.yml`: Postgres do master, Postgres de um silo de exemplo, Mailpit, Traefik, S3 local
+   (conforme P2). `.env.example` completo e comentado.
+7. Testcontainers configurado com um teste de integração que sobe Postgres real e roda uma migration.
+8. `packages/shared`: **contrato da API interna** (schemas Zod de request/response de cada `/internal/*`,
+   heartbeat e uso diário), implementação de assinatura e verificação HMAC com janela anti-replay de 5 min,
+   utilitários de dinheiro (centavos) e datas (`America/Sao_Paulo`). Testes unitários de HMAC: assinatura
+   válida, corpo adulterado, timestamp fora da janela, replay do mesmo nonce.
+9. CI (GitHub Actions): install com cache → typecheck → lint → testes → integração → build → licenças.
+   Job de publicação de imagens no GHCR com tag de versão, **desligado** até a Fase 10.
+10. Dockerfiles multi-stage de master e engine (usuário não-root, imagem final só com produção).
+
+Critérios de aceite:
+- [ ] `pnpm install && pnpm verify` passa do zero num clone limpo (saída anexada).
+- [ ] `pnpm licenses` passa no repositório e **falha** no teste com fixture proibida.
+- [ ] `pnpm dev:infra` sobe todos os serviços; Mailpit acessível em `localhost:8025`.
+- [ ] `docker build` de master e engine conclui; `GET /health` responde 200 nos containers.
+- [ ] Testes de HMAC e do contrato da API interna verdes.
+- [ ] CI verde no primeiro push (quando houver remoto).
+
+## Fase 2 — Master: núcleo
+
+Tarefas:
+1. Banco do master (Drizzle): usuários, papéis (`owner`, `financeiro`, `suporte`), sessões, audit log,
+   planos, **versões de preço**, tenants, histórico de estado, modos de cobrança, servidores, eventos de
+   provisionamento.
+2. **Auth:** email + senha (argon2id), **2FA TOTP obrigatório** com códigos de recuperação, sessões revogáveis,
+   rate limit, CSRF.
+3. **Planos:** CRUD completo (criar, editar, duplicar, arquivar, reordenar), limites, recursos liberados,
+   excedente; cada mudança de preço cria **nova versão de preço**; assinantes ficam na versão deles.
+   Semente com os 3 planos da seção 3.6.
+4. **Tenants:** cadastro com validação de CNPJ/CPF (dígitos) e endereço completo, slugs reservados,
+   modos de cobrança (padrão, preço personalizado, desconto, cortesia com término) com autor e motivo;
+   **máquina de estados** `pending_payment → provisioning → active → suspended → canceled → deleted`
+   com transições válidas explícitas e registro de autor/motivo.
+5. Conferir documentação atual da **API do Easypanel** (`/api`, `openapi.json`) → `docs/integracoes/easypanel.md`.
+6. **Orchestrator:** interface + `DockerLocalOrchestrator` (dockerode: rede isolada por silo, Postgres,
+   engine, labels de roteamento no Traefik de dev) + `EasypanelOrchestrator` (projeto `t-<slug>`, Postgres
+   com backup, app, domínio, env, limites de CPU/memória, start/stop/restart/update/destroy).
+7. **Provisionamento idempotente** em passos persistidos (seção 3.3, com o ajuste do SNS do risco 1),
+   retomável do passo que falhou, com tela de progresso. Nesta fase os passos AWS são um adaptador fake;
+   o real entra na Fase 5.
+8. **Servidores e capacidade:** cadastro (URL + token criptografado), medição de CPU/RAM/disco, bloqueio
+   de provisionamento acima de 80% de RAM ou disco, escolha automática do servidor.
+9. **Monitoramento:** coleta de `/internal/health` a cada 60 s, heartbeat passivo com alerta após 3 min,
+   alertas no painel.
+10. UI do master: login/2FA, planos, tenants (lista, detalhe, ações), servidores, provisionamento, alertas.
+
+Critérios de aceite:
+- [ ] Teste E2E: criar tenant em cortesia no master → `DockerLocalOrchestrator` sobe um silo real local →
+      `/internal/health` verde → bootstrap cria o owner → login no console do silo funciona.
+- [ ] Matar o provisionamento no meio e reexecutar continua do passo que falhou (teste de integração).
+- [ ] **Teste de contrato** do `EasypanelOrchestrator` contra o `openapi.json` do Easypanel (requisições
+      geradas validadas pelo schema, com o arquivo versionado em `infra/easypanel/`).
+- [ ] Testes unitários da máquina de estados cobrindo todas as transições válidas e inválidas.
+- [ ] Mudança de preço de plano não altera tenants existentes (teste de integração).
+- [ ] Login sem 2FA é impossível (teste).
+
+## Fase 3 — Master: Asaas e vendas
+
+Tarefas:
+1. Conferir documentação atual do **Asaas** (clientes, assinaturas, cobranças, `invoiceUrl`, PIX, NFS-e de
+   assinatura e avulsa, webhooks, alteração de cobranças pendentes, crédito) → `docs/integracoes/asaas.md`.
+2. Cliente Asaas: base URL por ambiente, header `access_token`, `User-Agent`, chave criptografada, busca
+   antes de criar cliente (CPF/CNPJ ou `externalReference`).
+3. Assinaturas por modo de cobrança; cortesia sem assinatura e sem NFS-e.
+4. **Webhook** `POST /webhooks/asaas`: valida `asaas-access-token`, persiste pelo `id` com unique, responde
+   200 na hora, processa em fila; monitora fila pausada; **reconciliação diária**.
+5. **NFS-e:** configuração fiscal no master, `invoiceSettings` em cada assinatura, nota de cobranças avulsas,
+   eventos `INVOICE_AUTHORIZED`/`INVOICE_ERROR` com alerta.
+6. **Pró-rata** (seção 3.6.1) como função pura em `packages/shared`, com simulação e aplicação (upgrade:
+   cobrança avulsa vencendo em 3 dias; downgrade: verificação de uso + crédito na próxima fatura).
+7. **Régua:** lembretes D-3/D0, suspensão em `PAYMENT_OVERDUE`, lembrete semanal, reativação imediata em
+   `PAYMENT_CONFIRMED`/`PAYMENT_RECEIVED`, prazo extra por cliente, parada do engine após N dias.
+8. **Excedentes:** fechamento mensal a partir do uso diário dos engines; cobrança avulsa com NFS-e.
+9. Dashboard financeiro (MRR, status dos clientes, churn, receita prevista, inadimplência) e margem por
+   cliente/plano com alerta de margem negativa.
+10. **Site Astro:** páginas, SEO (metadados, sitemap, Open Graph), planos vindos de `GET /public/plans`,
+    checkout em 5 etapas (CNPJ/CPF, CEP → endereço, subdomínio com checagem em tempo real, Turnstile,
+    rate limit), redirecionamento para a página de pagamento do Asaas, página "preparando sua conta".
+11. Carrinho abandonado: lembretes em 1 h e 24 h, limpeza em 7 dias.
+
+Critérios de aceite:
+- [ ] **E2E no sandbox do Asaas:** checkout no site → pagamento no sandbox → webhook → provisionamento
+      automático → console acessível.
+- [ ] Mesmo evento de webhook entregue duas vezes produz um único efeito (teste).
+- [ ] Atraso no sandbox suspende (tela de bloqueio, API 402, envios parados); pagamento reativa na hora.
+- [ ] Pró-rata com casos de borda testados: último dia do ciclo, troca no mesmo dia, mensal↔anual,
+      desconto ativo, preço personalizado, cortesia.
+- [ ] Reconciliação corrige uma divergência forçada (teste de integração com fake do Asaas).
+- [ ] NFS-e autorizada em ambiente sandbox para assinatura e para avulsa (ou limitação do sandbox documentada).
+
+## Fase 4 — Engine: núcleo
+
+Tarefas:
+1. Banco do engine: workspaces, usuários, membros, permissões granulares, sessões, chaves de API,
+   audit log (só inclusão), contatos, campos personalizados, listas, inscrições, consentimentos, hashes de
+   supressão.
+2. Auth: senha ou código mágico, 2FA TOTP com 10 códigos de recuperação, 2FA obrigatório opcional pelo owner.
+3. Permissões de leitura/escrita por recurso, checadas no service; 403 nomeando a permissão.
+4. Chaves de API por workspace (escopo, último uso, revogação; segredo só mostrado na criação, guardado como hash).
+5. Contatos: CRUD, campos personalizados, **importação CSV** (mapeamento, prévia, validação, relatório),
+   lote pela API, consentimento de rastreamento separado (abertura/clique), exportação e exclusão LGPD com
+   hash com chave.
+6. Listas públicas/privadas, double opt-in, status de inscrição, formulário público com rate limit;
+   **nada reinscreve automaticamente um descadastrado**.
+7. Central de preferências com link assinado, descadastro com confirmação por clique, desfazer.
+8. API interna completa no engine (health, usage, limits, suspend/resume, support-session, announcements,
+   bootstrap) + heartbeat e uso diário para o master; **limites do plano** aplicados (suave 80/100%, rígido).
+9. Console: login, workspaces, membros, chaves, contatos, listas, audit log, tela de bloqueio por suspensão,
+   página de plano e uso; impersonação de suporte com registro visível ao cliente.
+
+Critérios de aceite:
+- [ ] Testes de permissão: cada rota/recurso recusa sem a permissão certa (tabela de casos).
+- [ ] Importação CSV de 50 mil linhas com relatório de erros, em tempo aceitável (medido e registrado).
+- [ ] Contato excluído e reimportado continua descadastrado/suprimido (teste).
+- [ ] Impersonação aparece no audit log do cliente e do master (teste E2E).
+- [ ] Suspensão retorna 402 na API e bloqueia o console, exceto exportação LGPD.
+
+## Fase 5 — Engine: envio
+
+Tarefas:
+1. Conferir documentação atual da **AWS** (SES v2: identidades, Easy DKIM, MAIL FROM, configuration sets,
+   **tenants**, cotas; IAM; SNS e validação de assinatura) → `docs/integracoes/aws-ses.md`.
+2. Recursos AWS por cliente no provisionamento (configuration set, tenant SES, tópico SNS, IAM restrito) e
+   remoção no desprovisionamento; conta e configuration set próprios para os emails da plataforma.
+3. `SendingAdapter` com implementação SES (todo envio informa tenant e configuration set) e fake para dev
+   (Mailpit).
+4. **Assistente de domínio em 3 passos:** cria identidade e associa ao tenant SES, lê NS/MX/SPF/DMARC e
+   identifica o gerenciador de DNS, recusa domínios gratuitos e domínios de outro cliente (registro global
+   no master), mostra registros com copiar, instruções por provedor, "enviar para meu técnico",
+   verificação periódica com aviso por email; remetentes por domínio verificado; aquecimento automático.
+5. Templates: árvore JSON de blocos → MJML → HTML; editor visual (dnd-kit) com prévia desktop/mobile e modo
+   MJML; Liquid com escape por padrão e erro que bloqueia envio; versões; texto puro; preheader; teste.
+6. Transacional `POST /v1/transactional/send` com idempotência por `external_id` sob concorrência,
+   anexos (inclusive inline com `content_id`), cc/bcc/reply-to, metadados.
+7. Filas separadas marketing × transacional com prioridade; throttling justo pela cota da conta + taxa por
+   cliente; circuit breaker.
+8. Rastreamento: pixel e redirecionamento assinado, consentimento, links não rastreados, domínio de
+   rastreamento por workspace.
+9. Eventos SNS validados: entrega, bounce hard/soft, reclamação, rejeição → supressão.
+10. Histórico de mensagens filtrável e painel "Saúde do envio".
+
+Critérios de aceite:
+- [ ] Teste: o engine recusa envio com "De" de domínio não verificado ou de outro cliente; teste de
+      integração (em conta AWS de teste, se autorizado) mostra o SES recusando o mesmo caso.
+- [ ] Duas chamadas simultâneas com o mesmo `external_id` geram um envio e o mesmo id de mensagem.
+- [ ] Transacional não espera campanha grande (teste de fila com prioridade).
+- [ ] Liquid com erro não envia e mostra o erro na prévia.
+- [ ] Hard bounce simulado suprime o contato.
+- [ ] Mensagem SNS com assinatura inválida é rejeitada.
+
+## Fase 6 — Engine: campanhas
+
+Tarefas: audiência (listas + segmento), remetente, template, UTM, agendamento com fuso; teste A/B com amostra,
+espera e vencedor automático/manual; estados e pausar/retomar/cancelar no meio; fila durável com retentativa e
+backoff ("enviado" = aceito pelo provedor); falhas guardadas 7 dias com reenvio; relatório com funil,
+listas por etapa e cliques por link (total e únicos); campanha sem rastreamento mantendo UTM;
+`List-Unsubscribe` + `List-Unsubscribe-Post` (RFC 8058).
+
+Critérios de aceite:
+- [ ] Campanha de 100 mil destinatários (Mailpit/fake) pausada no meio e retomada sem duplicar nem perder.
+- [ ] A/B escolhe a vencedora pela métrica configurada e envia o restante (teste com relógio controlado).
+- [ ] Cabeçalhos de descadastro one-click presentes e funcionais.
+
+## Fase 7 — Engine: inteligência
+
+Tarefas: construtor de segmentos em árvore E/OU (campos, listas, atividade de email, eventos/metas com
+negação e janelas de tempo), cálculo em segundo plano com contagem ao vivo e recálculo; API de eventos em
+lote; linha do tempo do contato; automações em canvas (gatilhos, passos, condições de entrada, "uma vez"/
+"toda vez"), motor de jornadas durável, estatísticas por passo.
+
+Critérios de aceite:
+- [ ] Segmentos com negação temporal ("não comprou nos últimos 30 dias") corretos em testes com relógio fixo.
+- [ ] Jornada de 3 passos com espera, ramificação e webhook roda até o fim; pausa mantém as jornadas.
+- [ ] Passo "adicionar à lista" não reinscreve descadastrados.
+
+## Fase 8 — Engine: IA
+
+Tarefas:
+1. Carregar a skill `claude-api`; conferir docs atuais de MCP (Streamable HTTP, autorização OAuth 2.1),
+   OpenAI e `@google/genai` → `docs/integracoes/ia.md`.
+2. **Camada única de ferramentas** (schema Zod, permissão, nível de risco, anotações MCP), chamando os
+   mesmos services da API; `prepare_*` + `confirm` com token de uso único e curta validade.
+3. Servidor MCP em `/mcp` (OAuth 2.1 para claude.ai/ChatGPT; Bearer com chave de API para Claude Code,
+   Cursor, n8n); rate limit; audit log "via MCP (nome do cliente)"; página "Conectar sua IA".
+4. Assistente embutido: adaptadores Anthropic, OpenAI, Gemini e compatível com OpenAI (URL base com
+   proteção SSRF); BYOK criptografado; loop de ferramentas próprio com cartão "Confirmar"; requisitos
+   específicos da Claude listados na seção 5.15, confirmados na skill.
+5. Master: catálogo de modelos (via API de modelos de cada provedor), uso por cliente, chave geral, alertas.
+
+Critérios de aceite:
+- [ ] Testes provam que **nenhuma ação sensível executa sem `confirm`**, que um token de confirmação não é
+      reutilizável nem vale para outra ação, e que a IA nunca excede as permissões do usuário/chave.
+- [ ] Teste de injeção: conteúdo de contato com instruções maliciosas não muda o comportamento das ferramentas.
+- [ ] MCP testado de verdade com claude.ai, ChatGPT e Claude Code (roteiro e resultado registrados).
+- [ ] Nenhuma ferramenta devolve segredo (teste sobre todas as saídas).
+
+## Fase 9 — Engine: ecossistema
+
+Tarefas: webhooks de saída (HMAC, retentativa com backoff, histórico, teste, desativação automática, 410,
+reivindicação por um único worker), gerenciador de arquivos com URL pré-assinada, retenção de dados por
+workspace, marca própria por tenant, domínio próprio do console, configuração automática de DNS via
+Cloudflare, Turnstile.
+
+Critérios de aceite:
+- [ ] Entrega de webhook não duplica com 2 workers concorrentes (teste de integração).
+- [ ] URL de webhook para IP privado/metadata é recusada (teste SSRF).
+- [ ] Retenção apaga o que deve e nada além (teste com relógio fixo).
+
+## Fase 10 — Produção
+
+Tarefas: runbook `docs/runbooks/producao-easypanel.md`; homologação `argos-staging`; implantação; backup e
+**restauração testados**; hardening; medição de RAM/CPU por silo ocioso e ativo → capacidade real; teste
+de carga de envio; publicação de imagens no GHCR; primeiro cliente real.
+
+Critérios de aceite:
+- [ ] Restauração de backup de um silo executada e cronometrada.
+- [ ] Capacidade medida registrada e refletida no master.
+- [ ] Fluxo completo em homologação com Asaas sandbox e SES no domínio de teste.
+
+## Fase 11 — Backlog
+
+Conforme a seção 9-11 da especificação; priorização a combinar após o lançamento.
