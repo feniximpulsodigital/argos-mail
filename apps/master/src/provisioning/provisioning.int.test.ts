@@ -1,0 +1,290 @@
+import { signRequest } from '@argos/shared/internal-api';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { provisioningRuns, provisioningSteps, servers, silos } from '../db/schema.ts';
+import { loginAs, SAMPLE_TENANT, startHarness, type Harness, type TestSession } from '../testing/harness.ts';
+import { PROVISION_STEPS } from './steps.ts';
+
+let h: Harness;
+let owner: TestSession;
+let planId: string;
+
+interface RunJson {
+  id: string;
+  status: string;
+  error: string | null;
+  steps: {
+    step: string;
+    status: string;
+    attempts: number;
+    error: string | null;
+    output: Record<string, unknown> | null;
+  }[];
+}
+
+beforeAll(async () => {
+  h = await startHarness();
+  owner = await loginAs(h, { email: 'dono@argos.test', role: 'owner' });
+  const plans = (await owner.request('GET', '/api/plans')).json<{ data: { id: string; slug: string }[] }>().data;
+  planId = plans.find((p) => p.slug === 'profissional')?.id ?? '';
+}, 120_000);
+afterAll(async () => {
+  await h.close();
+});
+beforeEach(() => {
+  h.autoRun = true;
+  h.orchestrator.failOnce.clear();
+  h.engines.unreachable = false;
+  h.engines.healthStatus = 'ok';
+});
+
+async function createCourtesy(slug: string) {
+  const response = await owner.request('POST', '/api/tenants', {
+    ...SAMPLE_TENANT,
+    slug,
+    contact_email: `${slug}@cliente.test`,
+    plan_id: planId,
+    billing: { mode: 'courtesy', ends_at: null, end_action: 'suspend' },
+    billing_reason: 'Teste de provisionamento',
+  });
+  expect(response.statusCode).toBe(201);
+  return response.json<{ id: string }>().id;
+}
+
+async function latestRun(tenantId: string): Promise<RunJson> {
+  const runs = (await owner.request('GET', `/api/tenants/${tenantId}/provisioning-runs`)).json<{
+    data: { id: string }[];
+  }>().data;
+  return (await owner.request('GET', `/api/provisioning-runs/${runs[0]?.id ?? ''}`)).json<RunJson>();
+}
+
+describe('provisionamento', () => {
+  it('cortesia: provisiona todos os passos, ativa o tenant e envia o email de boas-vindas', async () => {
+    const tenantId = await createCourtesy('completo');
+    const run = await latestRun(tenantId);
+    expect(run.status).toBe('succeeded');
+    expect(run.steps.map((s) => [s.step, s.status])).toEqual(PROVISION_STEPS.map((s) => [s, 'succeeded']));
+    // O link de ativação nunca sai pela API, nem cifrado.
+    expect(JSON.stringify(run)).not.toContain('activation_url');
+
+    const tenant = (await owner.request('GET', `/api/tenants/${tenantId}`)).json<{
+      status: string;
+      silo: { project_name: string; public_url: string; last_health_ok: boolean; engine_version: string };
+    }>();
+    expect(tenant.status).toBe('active');
+    expect(tenant.silo).toMatchObject({
+      project_name: 't-completo',
+      public_url: 'http://completo.argos.test',
+      last_health_ok: true,
+      engine_version: '0.1.0-fake',
+    });
+
+    const spec = h.orchestrator.specs.get('t-completo');
+    expect(spec?.resources).toEqual({ engine: { cpu: 1, memory_mb: 1024 }, database: { cpu: 1, memory_mb: 1024 } });
+    expect(spec?.engineEnv).toMatchObject({ TENANT_ID: tenantId, TENANT_SLUG: 'completo', COOKIE_SECURE: 'true' });
+    expect(spec?.engineEnv['INTERNAL_API_SECRETS']?.length).toBeGreaterThanOrEqual(32);
+
+    const silo = await h.db.query.silos.findFirst({ where: eq(silos.tenantId, tenantId) });
+    // Segredos cifrados no banco, nunca em claro.
+    expect(silo?.internalSecretEnc).toMatch(/^v1:/);
+    expect(silo?.internalSecretEnc).not.toContain(spec?.engineEnv['INTERNAL_API_SECRETS'] ?? '???');
+
+    const email = h.mailer.sent.find((m) => m.to === 'completo@cliente.test');
+    expect(email?.subject).toBe('Sua conta no Argos Mail está pronta');
+    expect(email?.text).toContain('https://completo.argos.test/activate#token=');
+    expect(h.aws.calls).toContain('ensure:completo');
+  });
+
+  it('falha no meio e reexecução continua do passo que falhou', async () => {
+    h.orchestrator.failOnce.add('ensureEngine');
+    const tenantId = await createCourtesy('retoma');
+    const failed = await latestRun(tenantId);
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toContain('create_engine');
+    const byStep = Object.fromEntries(failed.steps.map((s) => [s.step, s.status]));
+    expect(byStep).toMatchObject({ create_database: 'succeeded', create_engine: 'failed', create_domain: 'pending' });
+
+    const alerts = (await owner.request('GET', '/api/alerts')).json<{ data: { kind: string; tenant_id: string }[] }>()
+      .data;
+    expect(alerts).toContainEqual(expect.objectContaining({ kind: 'provisioning_failed', tenant_id: tenantId }));
+    expect((await owner.request('GET', `/api/tenants/${tenantId}`)).json<{ status: string }>().status).toBe(
+      'provisioning',
+    );
+
+    const callsBefore = h.orchestrator.calls.length;
+    const retry = await owner.request('POST', `/api/provisioning-runs/${failed.id}/retries`);
+    expect(retry.statusCode).toBe(202);
+    const resumed = await latestRun(tenantId);
+    expect(resumed.id).toBe(failed.id);
+    expect(resumed.status).toBe('succeeded');
+    // Os passos que já tinham dado certo não rodaram de novo.
+    expect(h.orchestrator.calls.slice(callsBefore)).toEqual(['ensureEngine', 'ensureDomain']);
+    expect(resumed.steps.find((s) => s.step === 'create_engine')?.attempts).toBe(2);
+    expect(resumed.steps.find((s) => s.step === 'create_database')?.attempts).toBe(1);
+
+    const open = (await owner.request('GET', '/api/alerts')).json<{ data: { kind: string; tenant_id: string }[] }>()
+      .data;
+    expect(open.some((a) => a.kind === 'provisioning_failed' && a.tenant_id === tenantId)).toBe(false);
+  });
+
+  it('processo morto no meio de um passo: a execução continua desse passo', async () => {
+    const tenantId = await createCourtesy('morto');
+    const runId = (await latestRun(tenantId)).id;
+    // Recria o estado que um processo deixaria ao morrer durante wait_healthy: a execução e o passo
+    // ficam "running" e os seguintes, pendentes.
+    await h.db
+      .update(provisioningRuns)
+      .set({ status: 'running', finishedAt: null })
+      .where(eq(provisioningRuns.id, runId));
+    for (const step of PROVISION_STEPS.slice(PROVISION_STEPS.indexOf('wait_healthy'))) {
+      await h.db
+        .update(provisioningSteps)
+        .set({ status: step === 'wait_healthy' ? 'running' : 'pending', finishedAt: null })
+        .where(and(eq(provisioningSteps.runId, runId), eq(provisioningSteps.step, step)));
+    }
+    const engineCalls = h.engines.requests.length;
+    const orchestratorCalls = h.orchestrator.calls.length;
+
+    // O worker que sobe de novo pega o job e executa: continua de wait_healthy.
+    await expect(h.services.provisioning.execute(runId)).resolves.toBe('succeeded');
+    expect((await latestRun(tenantId)).status).toBe('succeeded');
+    expect(h.orchestrator.calls.length).toBe(orchestratorCalls);
+    expect(h.engines.requests.slice(engineCalls).map((r) => r.split(' ')[1])).toEqual([
+      '/internal/health',
+      '/internal/bootstrap',
+    ]);
+  });
+
+  it('duas execuções simultâneas do mesmo job: só uma trabalha', async () => {
+    h.autoRun = false;
+    const tenantId = await createCourtesy('concorrente');
+    const runId = h.pendingRuns.pop() ?? '';
+    const results = await Promise.all([h.services.provisioning.execute(runId), h.services.provisioning.execute(runId)]);
+    expect(results).toContain('succeeded');
+    const run = await latestRun(tenantId);
+    expect(run.status).toBe('succeeded');
+    // Nenhum passo rodou duas vezes (o advisory lock barra o segundo executor).
+    expect(run.steps.every((step) => step.attempts === 1)).toBe(true);
+  });
+
+  it('não escolhe servidor acima de 80% de memória', async () => {
+    await h.db.update(servers).set({
+      lastCapacity: { memoryUsedPct: 91, diskUsedPct: 10, cpuUsedPct: 5, memoryTotalMb: 8000, measuredAt: '' },
+    });
+    const tenantId = await createCourtesy('lotado');
+    const run = await latestRun(tenantId);
+    expect(run.status).toBe('failed');
+    expect(run.steps[0]).toMatchObject({ step: 'select_server', status: 'failed' });
+    expect(run.steps[0]?.error).toContain('Nenhum servidor ativo com capacidade');
+
+    await h.db.update(servers).set({ lastCapacity: null });
+    await owner.request('POST', `/api/provisioning-runs/${run.id}/retries`);
+    expect((await latestRun(tenantId)).status).toBe('succeeded');
+  });
+});
+
+describe('heartbeat e monitoramento', () => {
+  let tenantId: string;
+  let secret: string;
+
+  beforeAll(async () => {
+    tenantId = await createCourtesy('monitorado');
+    secret = h.orchestrator.specs.get('t-monitorado')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+  });
+
+  function heartbeat(signingSecret: string, body: Record<string, unknown> = {}) {
+    const payload = JSON.stringify({
+      tenant_id: tenantId,
+      version: '0.1.1',
+      sent_at: h.clock.now().toISOString(),
+      status: 'ok',
+      ...body,
+    });
+    const headers = signRequest(
+      signingSecret,
+      { method: 'POST', pathWithQuery: '/internal/heartbeat', body: payload },
+      { now: h.clock.now() },
+    );
+    return h.app.inject({
+      method: 'POST',
+      url: '/internal/heartbeat',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload,
+    });
+  }
+
+  it('aceita heartbeat assinado com o segredo do silo e recusa o resto', async () => {
+    const ok = await heartbeat(secret);
+    expect(ok.statusCode).toBe(200);
+    const silo = await h.db.query.silos.findFirst({ where: eq(silos.tenantId, tenantId) });
+    expect(silo?.lastHeartbeatAt?.toISOString()).toBe(h.clock.now().toISOString());
+    expect(silo?.engineVersion).toBe('0.1.1');
+
+    expect((await heartbeat('x'.repeat(43))).statusCode).toBe(401);
+    expect((await heartbeat(secret, { tenant_id: '0190a000-0000-7000-8000-00000000ffff' })).statusCode).toBe(401);
+
+    // Replay: a mesma requisição assinada duas vezes.
+    const payload = JSON.stringify({
+      tenant_id: tenantId,
+      version: '1',
+      sent_at: h.clock.now().toISOString(),
+      status: 'ok',
+    });
+    const headers = signRequest(
+      secret,
+      { method: 'POST', pathWithQuery: '/internal/heartbeat', body: payload },
+      { now: h.clock.now() },
+    );
+    const send = () =>
+      h.app.inject({
+        method: 'POST',
+        url: '/internal/heartbeat',
+        headers: { ...headers, 'content-type': 'application/json' },
+        payload,
+      });
+    expect((await send()).statusCode).toBe(200);
+    expect((await send()).statusCode).toBe(401);
+  });
+
+  it('alerta silo fora do ar e heartbeat atrasado, e fecha quando volta', async () => {
+    const open = async () =>
+      (await owner.request('GET', '/api/alerts'))
+        .json<{ data: { kind: string; tenant_id: string | null }[] }>()
+        .data.filter((a) => a.tenant_id === tenantId);
+
+    await heartbeat(secret);
+    const report = await h.services.monitor.checkSilos();
+    expect(report.checked).toBeGreaterThan(0);
+    expect(await open()).toEqual([]);
+
+    h.engines.unreachable = true;
+    h.clock.advanceMs(4 * 60_000);
+    await h.services.monitor.checkSilos();
+    await h.services.monitor.checkSilos(); // segunda rodada não duplica
+    expect((await open()).map((a) => a.kind).sort()).toEqual(['heartbeat_missing', 'silo_down']);
+
+    h.engines.unreachable = false;
+    await heartbeat(secret);
+    await h.services.monitor.checkSilos();
+    expect(await open()).toEqual([]);
+    const dashboard = (await owner.request('GET', '/api/dashboard')).json<{
+      tenants_by_status: Record<string, number>;
+    }>();
+    expect(dashboard.tenants_by_status['active']).toBeGreaterThan(0);
+  });
+
+  it('mede a capacidade dos servidores e alerta acima do limite', async () => {
+    h.orchestrator.capacityValue = { ...h.orchestrator.capacityValue, diskUsedPct: 95 };
+    await h.services.monitor.checkServers();
+    const alerts = (await owner.request('GET', '/api/alerts')).json<{ data: { kind: string; message: string }[] }>()
+      .data;
+    expect(alerts).toContainEqual(expect.objectContaining({ kind: 'server_capacity' }));
+    const list = (await owner.request('GET', '/api/servers')).json<{ data: { over_capacity: string | null }[] }>().data;
+    expect(list[0]?.over_capacity).toContain('disco em 95%');
+
+    h.orchestrator.capacityValue = { ...h.orchestrator.capacityValue, diskUsedPct: 40 };
+    await h.services.monitor.checkServers();
+    const after = (await owner.request('GET', '/api/alerts')).json<{ data: { kind: string }[] }>().data;
+    expect(after.some((a) => a.kind === 'server_capacity')).toBe(false);
+  });
+});
