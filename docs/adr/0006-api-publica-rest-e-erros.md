@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 A seção 0.1 exige API REST orientada a recursos, sem estilo RPC `recurso.acao`; a seção 7 define códigos
 de erro corretos e nunca 500 para erro do usuário.
 
 ## Decisão
+
 - **Versão no caminho:** `/v1`. Recursos no plural, ações como subrecursos ou mudanças de estado
   (`POST /v1/broadcasts/{id}/pause` é aceitável quando a ação não é um CRUD).
 - **JSON em `snake_case`**; datas em ISO 8601 UTC; dinheiro em centavos inteiros (ADR-0013).
@@ -25,9 +27,11 @@ de erro corretos e nunca 500 para erro do usuário.
   fica no banco.
 
 ## Consequências
+
 - Um único formato de erro serve a API, o console e as ferramentas de IA.
 - Testes cobrem o código HTTP de cada caminho de erro.
 
 ## Alternativas consideradas
+
 - **GraphQL:** mais complexo de proteger por permissão e de rate-limitar; integrações (n8n, Zapier) preferem REST.
 - **Formato de erro próprio:** RFC 9457 é padrão e entendido por clientes HTTP.

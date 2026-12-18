@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 Três aplicações (site, master, engine) compartilham tipos, schemas, o contrato da API interna, a
 renderização de email e componentes de interface. A seção 2 da especificação define a stack padrão.
 
 ## Decisão
+
 - **Monorepo** com pnpm workspaces + Turborepo; TypeScript estrito em todos os pacotes; ESM.
 - **Runtime:** Node.js 26 (LTS ativa desde outubro/2026), a mesma versão em dev, CI e imagens Docker. Na aprovação do plano constava Node 24 por engano meu: em dezembro/2026 o 24 já está em manutenção.
 - **Backend:** Fastify; Zod para validação, com o OpenAPI gerado a partir dos schemas; pino para logs.
@@ -23,10 +25,12 @@ renderização de email e componentes de interface. A seção 2 da especificaç�
 - **Pacotes:** `apps/{site,master,engine}`, `packages/{shared,email,ui,config}`, `infra/`, `docs/`.
 
 ## Consequências
+
 - Um único `pnpm verify` valida tudo; o Turborepo faz cache por pacote.
 - A máquina de desenvolvimento precisa de Node 26 e Docker. Enquanto o Node 26 não estiver instalado no host, `scripts/toolbox.sh` roda os comandos num container `node:26`.
 
 ## Alternativas consideradas
+
 - **Biome no lugar de ESLint + Prettier:** mais rápido, mas as regras com tipo do typescript-eslint
   (`no-floating-promises`, `no-misused-promises`) são importantes para "sem erros".
 - **Next.js para master/console:** desnecessário (não há SEO no console) e mais pesado por silo.

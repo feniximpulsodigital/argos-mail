@@ -22,24 +22,24 @@ Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUD
 
 ### Respondidas em 2026-12-18 (afetavam a Fase 1)
 
-| # | Pergunta | Decisão do dono |
-|---|---|---|
-| P1 | Allowlist de licenças | Ampliada com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0**; **MPL-2.0 só em ferramenta de build**, com exceção nominal por pacote ([ADR-0008](adr/0008-politica-de-licencas.md)). |
-| P2 | S3 local de dev | **SeaweedFS** (Apache-2.0) no lugar do MinIO. |
-| P3 | Código e CI | **GitHub + GitHub Actions + GHCR.** O repositório remoto ainda não existe: tudo é preparado localmente; remoto e push só quando o dono pedir. |
-| P4 | Versão do Node | Aprovado "Node 24", mas a recomendação partiu de um erro meu: em dezembro/2026 a LTS ativa é o **Node 26** (o 24 está em manutenção). Fixado em **Node 26**, conforme a espec. ("Node.js LTS"). Enquanto o host tiver Node 22, os comandos rodam no container `node:26` via `scripts/toolbox.sh`. |
+| #   | Pergunta              | Decisão do dono                                                                                                                                                                                                                                                                                   |
+| --- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | Allowlist de licenças | Ampliada com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0**; **MPL-2.0 só em ferramenta de build**, com exceção nominal por pacote ([ADR-0008](adr/0008-politica-de-licencas.md)).                                                                                                            |
+| P2  | S3 local de dev       | **SeaweedFS** (Apache-2.0) no lugar do MinIO.                                                                                                                                                                                                                                                     |
+| P3  | Código e CI           | **GitHub + GitHub Actions + GHCR.** O repositório remoto ainda não existe: tudo é preparado localmente; remoto e push só quando o dono pedir.                                                                                                                                                     |
+| P4  | Versão do Node        | Aprovado "Node 24", mas a recomendação partiu de um erro meu: em dezembro/2026 a LTS ativa é o **Node 26** (o 24 está em manutenção). Fixado em **Node 26**, conforme a espec. ("Node.js LTS"). Enquanto o host tiver Node 22, os comandos rodam no container `node:26` via `scripts/toolbox.sh`. |
 
 ### Para responder quando a fase chegar (já previstas na seção 10.2 da espec. ou encontradas na leitura)
 
-| Fase | Pergunta |
-|---|---|
-| 3 | Preços finais dos planos (10.2-2) e dados fiscais da NFS-e: código de serviço municipal, alíquota de ISS e regime tributário (10.2-5). |
-| 3 | **Dias de teste × "provisiona no primeiro pagamento".** Um plano com teste grátis (`trial_days > 0`) provisiona antes de pagar? Proposta: sim, o tenant nasce `provisioning` com a primeira cobrança vencendo ao fim do teste; sem pagamento, suspende como qualquer atraso. |
-| 3 | **Crédito de downgrade.** O Asaas não tem um "saldo de crédito" nativo conhecido por mim; a ideia é abater o valor da próxima cobrança gerada da assinatura. Confirmo o mecanismo na documentação e trago a proposta antes de implementar. |
-| 3 | Cortesia que vence: a escolha padrão ao criar é "virar padrão (gera assinatura)" ou "suspender"? |
-| 5 | Região do SES (10.2-3; preferência `sa-east-1`) e liberação da conta para produção. |
-| 8 | Modelo sugerido e provedores no lançamento (10.2-1). |
-| 10 | Plano pago do Easypanel, bucket S3 de backup, DNS na Cloudflare, migração para VPS dedicada, Postgres compartilhado por servidor (10.2-4). Meta do teste de carga. |
+| Fase | Pergunta                                                                                                                                                                                                                                                                     |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3    | Preços finais dos planos (10.2-2) e dados fiscais da NFS-e: código de serviço municipal, alíquota de ISS e regime tributário (10.2-5).                                                                                                                                       |
+| 3    | **Dias de teste × "provisiona no primeiro pagamento".** Um plano com teste grátis (`trial_days > 0`) provisiona antes de pagar? Proposta: sim, o tenant nasce `provisioning` com a primeira cobrança vencendo ao fim do teste; sem pagamento, suspende como qualquer atraso. |
+| 3    | **Crédito de downgrade.** O Asaas não tem um "saldo de crédito" nativo conhecido por mim; a ideia é abater o valor da próxima cobrança gerada da assinatura. Confirmo o mecanismo na documentação e trago a proposta antes de implementar.                                   |
+| 3    | Cortesia que vence: a escolha padrão ao criar é "virar padrão (gera assinatura)" ou "suspender"?                                                                                                                                                                             |
+| 5    | Região do SES (10.2-3; preferência `sa-east-1`) e liberação da conta para produção.                                                                                                                                                                                          |
+| 8    | Modelo sugerido e provedores no lançamento (10.2-1).                                                                                                                                                                                                                         |
+| 10   | Plano pago do Easypanel, bucket S3 de backup, DNS na Cloudflare, migração para VPS dedicada, Postgres compartilhado por servidor (10.2-4). Meta do teste de carga.                                                                                                           |
 
 ---
 
@@ -71,6 +71,7 @@ Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUD
 **Objetivo:** repositório pronto para receber código com qualidade garantida desde o primeiro commit.
 
 Tarefas:
+
 1. `git init`, `.gitignore`, `.gitattributes` (LF), `.editorconfig`, `.nvmrc`, `LICENSE` proprietária
    ("todos os direitos reservados").
 2. Monorepo: `pnpm-workspace.yaml`, `turbo.json`, `packageManager` fixado, scripts raiz da tabela do CLAUDE.md.
@@ -78,7 +79,7 @@ Tarefas:
    incluindo `no-floating-promises`), Prettier.
 4. Esqueletos compiláveis de `apps/master`, `apps/engine`, `apps/site`, `packages/shared`, `packages/email`,
    `packages/ui`, cada um com um teste mínimo, `/health` nos servidores.
-5. **Verificação de licenças:** script `pnpm licenses` com `license-checker-rseidelsohn` e a allowlist do
+5. **Verificação de licenças:** script `pnpm check:licenses` (relatório do `pnpm licenses` + política própria) com a allowlist do
    ADR-0008; inclui teste que prova que ele **falha** com um pacote de licença proibida (fixture).
 6. `infra/dev/compose.yml`: Postgres do master, Postgres de um silo de exemplo, Mailpit, Traefik, S3 local
    (conforme P2). `.env.example` completo e comentado.
@@ -92,8 +93,9 @@ Tarefas:
 10. Dockerfiles multi-stage de master e engine (usuário não-root, imagem final só com produção).
 
 Critérios de aceite:
+
 - [ ] `pnpm install && pnpm verify` passa do zero num clone limpo (saída anexada).
-- [ ] `pnpm licenses` passa no repositório e **falha** no teste com fixture proibida.
+- [ ] `pnpm check:licenses` passa no repositório e **falha** no teste com fixture proibida.
 - [ ] `pnpm dev:infra` sobe todos os serviços; Mailpit acessível em `localhost:8025`.
 - [ ] `docker build` de master e engine conclui; `GET /health` responde 200 nos containers.
 - [ ] Testes de HMAC e do contrato da API interna verdes.
@@ -102,6 +104,7 @@ Critérios de aceite:
 ## Fase 2 — Master: núcleo
 
 Tarefas:
+
 1. Banco do master (Drizzle): usuários, papéis (`owner`, `financeiro`, `suporte`), sessões, audit log,
    planos, **versões de preço**, tenants, histórico de estado, modos de cobrança, servidores, eventos de
    provisionamento.
@@ -128,6 +131,7 @@ Tarefas:
 10. UI do master: login/2FA, planos, tenants (lista, detalhe, ações), servidores, provisionamento, alertas.
 
 Critérios de aceite:
+
 - [ ] Teste E2E: criar tenant em cortesia no master → `DockerLocalOrchestrator` sobe um silo real local →
       `/internal/health` verde → bootstrap cria o owner → login no console do silo funciona.
 - [ ] Matar o provisionamento no meio e reexecutar continua do passo que falhou (teste de integração).
@@ -140,6 +144,7 @@ Critérios de aceite:
 ## Fase 3 — Master: Asaas e vendas
 
 Tarefas:
+
 1. Conferir documentação atual do **Asaas** (clientes, assinaturas, cobranças, `invoiceUrl`, PIX, NFS-e de
    assinatura e avulsa, webhooks, alteração de cobranças pendentes, crédito) → `docs/integracoes/asaas.md`.
 2. Cliente Asaas: base URL por ambiente, header `access_token`, `User-Agent`, chave criptografada, busca
@@ -162,6 +167,7 @@ Tarefas:
 11. Carrinho abandonado: lembretes em 1 h e 24 h, limpeza em 7 dias.
 
 Critérios de aceite:
+
 - [ ] **E2E no sandbox do Asaas:** checkout no site → pagamento no sandbox → webhook → provisionamento
       automático → console acessível.
 - [ ] Mesmo evento de webhook entregue duas vezes produz um único efeito (teste).
@@ -174,6 +180,7 @@ Critérios de aceite:
 ## Fase 4 — Engine: núcleo
 
 Tarefas:
+
 1. Banco do engine: workspaces, usuários, membros, permissões granulares, sessões, chaves de API,
    audit log (só inclusão), contatos, campos personalizados, listas, inscrições, consentimentos, hashes de
    supressão.
@@ -192,6 +199,7 @@ Tarefas:
    página de plano e uso; impersonação de suporte com registro visível ao cliente.
 
 Critérios de aceite:
+
 - [ ] Testes de permissão: cada rota/recurso recusa sem a permissão certa (tabela de casos).
 - [ ] Importação CSV de 50 mil linhas com relatório de erros, em tempo aceitável (medido e registrado).
 - [ ] Contato excluído e reimportado continua descadastrado/suprimido (teste).
@@ -201,6 +209,7 @@ Critérios de aceite:
 ## Fase 5 — Engine: envio
 
 Tarefas:
+
 1. Conferir documentação atual da **AWS** (SES v2: identidades, Easy DKIM, MAIL FROM, configuration sets,
    **tenants**, cotas; IAM; SNS e validação de assinatura) → `docs/integracoes/aws-ses.md`.
 2. Recursos AWS por cliente no provisionamento (configuration set, tenant SES, tópico SNS, IAM restrito) e
@@ -223,6 +232,7 @@ Tarefas:
 10. Histórico de mensagens filtrável e painel "Saúde do envio".
 
 Critérios de aceite:
+
 - [ ] Teste: o engine recusa envio com "De" de domínio não verificado ou de outro cliente; teste de
       integração (em conta AWS de teste, se autorizado) mostra o SES recusando o mesmo caso.
 - [ ] Duas chamadas simultâneas com o mesmo `external_id` geram um envio e o mesmo id de mensagem.
@@ -240,6 +250,7 @@ listas por etapa e cliques por link (total e únicos); campanha sem rastreamento
 `List-Unsubscribe` + `List-Unsubscribe-Post` (RFC 8058).
 
 Critérios de aceite:
+
 - [ ] Campanha de 100 mil destinatários (Mailpit/fake) pausada no meio e retomada sem duplicar nem perder.
 - [ ] A/B escolhe a vencedora pela métrica configurada e envia o restante (teste com relógio controlado).
 - [ ] Cabeçalhos de descadastro one-click presentes e funcionais.
@@ -252,6 +263,7 @@ lote; linha do tempo do contato; automações em canvas (gatilhos, passos, condi
 "toda vez"), motor de jornadas durável, estatísticas por passo.
 
 Critérios de aceite:
+
 - [ ] Segmentos com negação temporal ("não comprou nos últimos 30 dias") corretos em testes com relógio fixo.
 - [ ] Jornada de 3 passos com espera, ramificação e webhook roda até o fim; pausa mantém as jornadas.
 - [ ] Passo "adicionar à lista" não reinscreve descadastrados.
@@ -259,6 +271,7 @@ Critérios de aceite:
 ## Fase 8 — Engine: IA
 
 Tarefas:
+
 1. Carregar a skill `claude-api`; conferir docs atuais de MCP (Streamable HTTP, autorização OAuth 2.1),
    OpenAI e `@google/genai` → `docs/integracoes/ia.md`.
 2. **Camada única de ferramentas** (schema Zod, permissão, nível de risco, anotações MCP), chamando os
@@ -271,6 +284,7 @@ Tarefas:
 5. Master: catálogo de modelos (via API de modelos de cada provedor), uso por cliente, chave geral, alertas.
 
 Critérios de aceite:
+
 - [ ] Testes provam que **nenhuma ação sensível executa sem `confirm`**, que um token de confirmação não é
       reutilizável nem vale para outra ação, e que a IA nunca excede as permissões do usuário/chave.
 - [ ] Teste de injeção: conteúdo de contato com instruções maliciosas não muda o comportamento das ferramentas.
@@ -285,6 +299,7 @@ workspace, marca própria por tenant, domínio próprio do console, configuraç�
 Cloudflare, Turnstile.
 
 Critérios de aceite:
+
 - [ ] Entrega de webhook não duplica com 2 workers concorrentes (teste de integração).
 - [ ] URL de webhook para IP privado/metadata é recusada (teste SSRF).
 - [ ] Retenção apaga o que deve e nada além (teste com relógio fixo).
@@ -296,6 +311,7 @@ Tarefas: runbook `docs/runbooks/producao-easypanel.md`; homologação `argos-sta
 de carga de envio; publicação de imagens no GHCR; primeiro cliente real.
 
 Critérios de aceite:
+
 - [ ] Restauração de backup de um silo executada e cronometrada.
 - [ ] Capacidade medida registrada e refletida no master.
 - [ ] Fluxo completo em homologação com Asaas sandbox e SES no domínio de teste.

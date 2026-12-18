@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 Pró-rata, excedentes, margens e ciclos de cobrança exigem aritmética exata e uma definição clara de "dia".
 Erros de arredondamento ou de fuso geram cobrança errada e problema fiscal.
 
 ## Decisão
+
 - **Dinheiro em BRL** é sempre inteiro em **centavos** (`*_cents`, `bigint` no banco, `number` seguro no código,
   com validação de faixa). Nunca `float`. Conversão para o formato do Asaas (decimal) só na borda do cliente HTTP.
 - **Custos em US$** (SES) em **micro-dólares** inteiros; a cotação de referência é guardada como inteiro em
@@ -24,10 +26,12 @@ Erros de arredondamento ou de fuso geram cobrança errada e problema fiscal.
   (Asaas, AWS, Easypanel) ficam em colunas próprias, nunca como chave primária.
 
 ## Consequências
+
 - O mesmo cálculo de pró-rata dá o mesmo resultado na simulação e na cobrança.
 - Toda função de data recebe um relógio (`Clock`) injetável, o que permite testar bordas (último dia do
   ciclo, troca no mesmo dia, ano bissexto).
 
 ## Alternativas consideradas
+
 - **Decimal com biblioteca (decimal.js):** desnecessário para centavos inteiros.
 - **Datas sem fuso (UTC puro) para ciclos:** uma troca às 22h em São Paulo cairia no dia seguinte em UTC.

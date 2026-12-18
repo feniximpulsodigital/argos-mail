@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 A seção 7 define os requisitos de segurança e LGPD; o produto guarda credenciais de terceiros (Asaas,
 Easypanel, AWS, chaves de IA, tokens da Cloudflare) e dados pessoais de contatos.
 
 ## Decisão
+
 - **Criptografia de segredos em banco:** AES-256-GCM com nonce aleatório por valor e versão de chave no
   envelope (`v1:nonce:ciphertext:tag`), para permitir **rotação** (reencriptação em segundo plano). A chave vem
   de variável de ambiente (uma por silo; uma para o master) e nunca é gravada no banco. Runbook de rotação em
@@ -27,9 +29,11 @@ Easypanel, AWS, chaves de IA, tokens da Cloudflare) e dados pessoais de contatos
   consentimento, retenção configurável e exclusão total do silo no fim do contrato.
 
 ## Consequências
+
 - Vazamento do banco sem a variável de ambiente não expõe segredos.
 - A rotação de chave é uma operação planejada e documentada.
 
 ## Alternativas consideradas
+
 - **KMS gerenciado (AWS KMS) para envelope encryption:** mais forte, mas adiciona dependência e latência por
   silo; pode ser adotado depois trocando a origem da chave mestra.

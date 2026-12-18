@@ -1,0 +1,48 @@
+{
+  "name": "@argos/shared",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./money": {
+      "@argos/source": "./src/money.ts",
+      "types": "./dist/money.d.ts",
+      "default": "./dist/money.js"
+    },
+    "./dates": {
+      "@argos/source": "./src/dates.ts",
+      "types": "./dist/dates.d.ts",
+      "default": "./dist/dates.js"
+    },
+    "./slugs": {
+      "@argos/source": "./src/slugs.ts",
+      "types": "./dist/slugs.d.ts",
+      "default": "./dist/slugs.js"
+    },
+    "./internal-api": {
+      "@argos/source": "./src/internal-api/index.ts",
+      "types": "./dist/internal-api/index.d.ts",
+      "default": "./dist/internal-api/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --mode integration"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@argos/config": "workspace:*",
+    "@types/node": "~26.6.12",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

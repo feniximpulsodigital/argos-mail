@@ -1,0 +1,22 @@
+{
+  "name": "@argos/config",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    "./tsconfig.base.json": "./tsconfig.base.json",
+    "./tsconfig.node.json": "./tsconfig.node.json",
+    "./tsconfig.web.json": "./tsconfig.web.json",
+    "./vitest": {
+      "types": "./vitest.d.ts",
+      "default": "./vitest.js"
+    }
+  },
+  "peerDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

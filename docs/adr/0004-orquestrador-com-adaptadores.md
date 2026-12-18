@@ -5,11 +5,13 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 Produção roda numa VPS com Easypanel, controlado pela sua API REST (seção 1.2). Em desenvolvimento e nos
 testes, o Easypanel não está disponível (e o plano gratuito permite só 3 projetos). A VPS atual é
 compartilhada e vai lotar; o desenho precisa suportar mais servidores.
 
 ## Decisão
+
 - Interface `Orchestrator` no master, com operações de alto nível: `createSilo`, `startSilo`, `stopSilo`,
   `restartSilo`, `updateImage`, `updateEnv`, `addDomain`, `configureDbBackup`, `getBackupStatus`,
   `destroySilo`, `getServerCapacity`. O código de negócio só conhece a interface.
@@ -25,10 +27,12 @@ compartilhada e vai lotar; o desenho precisa suportar mais servidores.
   que falhou.
 
 ## Consequências
+
 - Testes E2E sobem silos reais localmente, sem Easypanel.
 - Trocar de infraestrutura no futuro (Kubernetes, Coolify, outra) é um novo adaptador.
 - O adaptador Easypanel depende de uma API de terceiros que pode mudar; o teste de contrato detecta isso.
 
 ## Alternativas consideradas
+
 - **Chamar a API do Easypanel direto no código de negócio:** acopla e impede testar localmente.
 - **Docker Swarm/Kubernetes direto:** mais trabalho operacional; o dono já opera o Easypanel.

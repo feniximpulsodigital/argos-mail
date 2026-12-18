@@ -5,11 +5,13 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 A seção 5.15 pede duas portas para a IA operar a conta do cliente (servidor MCP e assistente embutido) sobre
 uma única camada de ferramentas, com níveis de risco, confirmação humana para ações sensíveis e as mesmas
 permissões e audit log da API. A IA é sempre por conta do cliente (BYOK ou MCP), em todos os planos.
 
 ## Decisão
+
 - **Definição única** de cada ferramenta: nome, descrição (pt-BR e en), schema Zod de entrada e saída,
   permissão exigida, nível de risco (`read`, `write`, `sensitive`) e anotações MCP derivadas do nível
   (`readOnlyHint`, `destructiveHint`, `idempotentHint`).
@@ -30,9 +32,11 @@ permissões e audit log da API. A IA é sempre por conta do cliente (BYOK ou MCP
   configurável no master.
 
 ## Consequências
+
 - MCP e assistente têm exatamente o mesmo poder e as mesmas travas.
 - Novas funcionalidades do produto ganham ferramentas de IA reaproveitando o service.
 
 ## Alternativas consideradas
+
 - **Ferramentas separadas para MCP e assistente:** duplica regras e abre brechas.
 - **Confirmação só no prompt:** um modelo induzido por injeção poderia pular; o token no servidor impede.

@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 Decisão do dono: o único provedor de envio é o Amazon SES da plataforma (seções 3.8, 5.6 e 10.1). Cada
 cliente envia com o próprio domínio, e um cliente nunca pode enviar como o domínio de outro, nem por bug.
 
 ## Decisão
+
 - **Interface `SendingAdapter`** em `packages/email`, com a implementação SES (SES v2 do AWS SDK v3) e um fake
   para dev/testes que entrega no Mailpit. Outros provedores ficam para o backlog, sem refatoração.
 - **Recursos AWS por cliente**, criados pelo master no provisionamento e removidos no desprovisionamento:
@@ -27,11 +29,13 @@ cliente envia com o próprio domínio, e um cliente nunca pode enviar como o dom
   documentação atual da AWS** na Fase 5 (`docs/integracoes/aws-ses.md`).
 
 ## Consequências
+
 - A reputação e a lista de supressão de um cliente não afetam os outros.
 - A credencial IAM de um silo comprometido não envia como outro cliente.
 - Dependência total de uma conta AWS: a liberação da conta para produção e a cota são pré-requisitos de
   lançamento (10.2-3).
 
 ## Alternativas consideradas
+
 - **Um só configuration set/identidade compartilhada:** reputação misturada e sem garantia da AWS.
 - **SMTP do SES via nodemailer:** a API v2 dá tenant, configuration set e erros estruturados com menos atrito.

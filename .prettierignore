@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+**/dist/
+**/.turbo/
+**/.astro/
+**/coverage/
+**/playwright-report/
+**/test-results/
+# Especificação escrita pelo dono: não reformatar.
+PROMPT-ARGOS-MAIL.md

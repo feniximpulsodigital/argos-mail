@@ -1,0 +1,4 @@
+{
+  "MIT": [{ "name": "pacote-permitido", "versions": ["1.0.0"] }],
+  "GPL-3.0-only": [{ "name": "pacote-copyleft", "versions": ["2.1.0"] }]
+}

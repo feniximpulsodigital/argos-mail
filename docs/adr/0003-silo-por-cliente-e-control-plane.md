@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 A especificação exige isolamento total por cliente: dados, processo e falhas (seção 1), e um Painel Master
 que administra todos os clientes sem acessar seus dados diretamente.
 
 ## Decisão
+
 - **Silo:** cada cliente (`Tenant` no master) recebe um engine e um PostgreSQL dedicados, numa rede Docker
   isolada, com chave de criptografia, segredo da API interna, credencial IAM e tenant SES próprios, e o
   subdomínio `<slug>.argosmail.com.br` (mais um domínio próprio opcional).
@@ -22,6 +24,7 @@ que administra todos os clientes sem acessar seus dados diretamente.
 - **Slugs reservados** e o registro global de domínios de envio ficam no master.
 
 ## Consequências
+
 - Um bug ou incidente num silo não alcança os dados de outro.
 - Custo fixo de memória por cliente (engine + Postgres): a capacidade da VPS é o limite de crescimento e
   precisa ser medida (Fase 10). A alternativa de Postgres compartilhado por servidor, com banco e usuário por
@@ -29,5 +32,6 @@ que administra todos os clientes sem acessar seus dados diretamente.
 - Operações em massa (atualizar todos) são orquestradas pelo master, silo a silo.
 
 ## Alternativas consideradas
+
 - **Multi-tenant num único banco com `tenant_id`:** mais barato, mas contraria o requisito de isolamento.
 - **Schema por cliente num Postgres compartilhado:** isolamento menor de processo e de falhas.

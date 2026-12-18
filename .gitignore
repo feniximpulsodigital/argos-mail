@@ -1,9 +1,24 @@
+# dependências e builds
 node_modules/
 dist/
 .turbo/
+.astro/
 coverage/
+*.tsbuildinfo
+
+# testes
+playwright-report/
+test-results/
+
+# segredos e ambiente local (o .env.example é versionado)
 .env
 .env.*
 !.env.example
+
+# sistema e editores
 *.log
 .DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

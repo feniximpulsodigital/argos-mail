@@ -1,0 +1,21 @@
+{
+  "name": "@argos/license-check",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "argos-license-check": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --mode integration"
+  },
+  "devDependencies": {
+    "@argos/config": "workspace:*",
+    "@types/node": "~26.6.12",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

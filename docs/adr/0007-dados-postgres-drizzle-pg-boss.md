@@ -5,10 +5,12 @@
 - **Decisores:** dono da plataforma; Claude (proposta)
 
 ## Contexto
+
 Cada silo tem seu Postgres e deve ser leve; não queremos Redis por silo (seção 2). Filas precisam ser
 duráveis (campanhas, transacional, webhooks, automações, régua de cobrança).
 
 ## Decisão
+
 - **PostgreSQL 18** em dev, CI e produção (a espec. pede 17+). Configuração enxuta nos silos
   (`shared_buffers`, `max_connections` e `work_mem` baixos, definidos por plano).
 - **Drizzle ORM + drizzle-kit** para schema e migrations, um diretório de migrations por app
@@ -21,10 +23,12 @@ duráveis (campanhas, transacional, webhooks, automações, régua de cobrança)
 - **Pool** de conexões pequeno por processo, compatível com o `max_connections` do silo.
 
 ## Consequências
+
 - Um silo é só dois containers (engine + Postgres).
 - Volume alto de mensagens pesa no Postgres do silo; a retenção por plano (histórico de mensagens) é
   obrigatória e implementada desde a Fase 5.
 
 ## Alternativas consideradas
+
 - **BullMQ + Redis:** mais um container por silo.
 - **Prisma:** motor de consultas mais pesado e migrations menos transparentes para revisão.
