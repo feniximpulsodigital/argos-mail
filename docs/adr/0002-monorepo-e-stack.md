@@ -1,6 +1,6 @@
 # ADR-0002 — Monorepo e stack
 
-- **Status:** Proposto
+- **Status:** Aceito (2026-12-18)
 - **Data:** 2026-12-18
 - **Decisores:** dono da plataforma; Claude (proposta)
 
@@ -10,7 +10,7 @@ renderização de email e componentes de interface. A seção 2 da especificaç�
 
 ## Decisão
 - **Monorepo** com pnpm workspaces + Turborepo; TypeScript estrito em todos os pacotes; ESM.
-- **Runtime:** Node.js 24 LTS (mesma versão em dev, CI e imagens Docker).
+- **Runtime:** Node.js 26 (LTS ativa desde outubro/2026), a mesma versão em dev, CI e imagens Docker. Na aprovação do plano constava Node 24 por engano meu: em dezembro/2026 o 24 já está em manutenção.
 - **Backend:** Fastify; Zod para validação, com o OpenAPI gerado a partir dos schemas; pino para logs.
 - **Frontend (master e console do engine):** React + Vite + TanStack Router/Query + shadcn/ui + Tailwind;
   i18n com pt-BR primeiro. Cada app serve a sua SPA pelo próprio Fastify em produção (uma imagem por app).
@@ -24,7 +24,7 @@ renderização de email e componentes de interface. A seção 2 da especificaç�
 
 ## Consequências
 - Um único `pnpm verify` valida tudo; o Turborepo faz cache por pacote.
-- A máquina de desenvolvimento precisa de Node 24 e Docker.
+- A máquina de desenvolvimento precisa de Node 26 e Docker. Enquanto o Node 26 não estiver instalado no host, `scripts/toolbox.sh` roda os comandos num container `node:26`.
 
 ## Alternativas consideradas
 - **Biome no lugar de ESLint + Prettier:** mais rápido, mas as regras com tipo do typescript-eslint

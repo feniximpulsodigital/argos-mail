@@ -1,6 +1,6 @@
 # ADR-0008 — Política de licenças
 
-- **Status:** Proposto (depende das respostas P1 e P2 de `docs/PLANO.md`)
+- **Status:** Aceito (2026-12-18)
 - **Data:** 2026-12-18
 - **Decisores:** dono da plataforma; Claude (proposta)
 
@@ -24,7 +24,7 @@ E há dois casos que exigem atenção:
 - **`sharp`** embute `libvips` (**LGPL-3.0**). O Astro usa `sharp` por padrão para otimizar imagens.
 - **MinIO** (citado para o S3 de dev) é **AGPL-3.0**. Não é dependência de código, mas um container de dev.
 
-## Decisão (proposta)
+## Decisão
 1. **Allowlist:** MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, 0BSD, Unlicense,
    **BlueOak-1.0.0, CC0-1.0, Python-2.0, CC-BY-4.0**.
 2. **MPL-2.0 só em dependência de build** (devDependency que não entra na imagem final), com **exceção

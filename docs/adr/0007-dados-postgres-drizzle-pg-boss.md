@@ -1,6 +1,6 @@
 # ADR-0007 — Dados: PostgreSQL, Drizzle e pg-boss
 
-- **Status:** Proposto
+- **Status:** Aceito (2026-12-18)
 - **Data:** 2026-12-18
 - **Decisores:** dono da plataforma; Claude (proposta)
 

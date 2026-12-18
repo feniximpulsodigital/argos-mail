@@ -1,6 +1,6 @@
 # Argos Mail — Plano de execução
 
-Status: **proposta, aguardando aprovação do dono** · Data: 2026-12-18
+Status: **aprovado pelo dono em 2026-12-18** · Data: 2026-12-18
 Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUDE.md) · [ADRs](adr/README.md)
 
 ## Como ler este plano
@@ -20,14 +20,14 @@ Referências: [especificação](../PROMPT-ARGOS-MAIL.md) · [CLAUDE.md](../CLAUD
 
 ## Perguntas pendentes
 
-### Para responder agora (afetam a Fase 1)
+### Respondidas em 2026-12-18 (afetavam a Fase 1)
 
-| # | Pergunta | Minha recomendação |
+| # | Pergunta | Decisão do dono |
 |---|---|---|
-| P1 | **Allowlist de licenças.** A lista da seção 0.2 vai reprovar dependências comuns e inofensivas do ecossistema: `caniuse-lite` (CC-BY-4.0, puxado por Vite/browserslist), pacotes de isaacs como `glob`/`lru-cache` (BlueOak-1.0.0), `argparse` (Python-2.0) e pacotes CC0-1.0. Além disso, `lightningcss` (MPL-2.0) é usado pelo Tailwind v4 no build. Como tratar? | Ampliar a allowlist com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0** (todas permissivas, sem copyleft). **MPL-2.0 só em ferramenta de build** (devDependency que não vai para a imagem), com exceção nominal por pacote registrada no ADR-0008. GPL/LGPL/AGPL/SSPL/BUSL/Elastic/Commons Clause continuam proibidas, sem exceção. Detalhes no [ADR-0008](adr/0008-politica-de-licencas.md). |
-| P2 | **S3 local de dev.** A espec. cita MinIO, que é **AGPL-3.0**. Não é dependência de código, é um container de dev, mas destoa da regra. | Usar **SeaweedFS** (Apache-2.0) no compose de dev, que tem gateway S3 com URL pré-assinada. Se preferir MinIO mesmo assim (só dev, nunca distribuído), registro a exceção no ADR-0008. |
-| P3 | **Hospedagem do código e CI.** Assumo **GitHub** (repositório privado), **GitHub Actions** para o CI e **GHCR** para as imagens. Confirma? Já existe o repositório remoto ou eu só preparo o local? | GitHub + Actions + GHCR. Eu inicializo o git local; o remoto e o push ficam para quando você pedir. |
-| P4 | **Node 24 LTS.** Sua máquina tem Node 22. Fixo o projeto em Node 24 (LTS ativo) e você instala o 24, ou fixo em 22 (manutenção até abril/2027)? | **Node 24.** As imagens Docker usam a mesma versão. |
+| P1 | Allowlist de licenças | Ampliada com **BlueOak-1.0.0, CC0-1.0, Python-2.0 e CC-BY-4.0**; **MPL-2.0 só em ferramenta de build**, com exceção nominal por pacote ([ADR-0008](adr/0008-politica-de-licencas.md)). |
+| P2 | S3 local de dev | **SeaweedFS** (Apache-2.0) no lugar do MinIO. |
+| P3 | Código e CI | **GitHub + GitHub Actions + GHCR.** O repositório remoto ainda não existe: tudo é preparado localmente; remoto e push só quando o dono pedir. |
+| P4 | Versão do Node | Aprovado "Node 24", mas a recomendação partiu de um erro meu: em dezembro/2026 a LTS ativa é o **Node 26** (o 24 está em manutenção). Fixado em **Node 26**, conforme a espec. ("Node.js LTS"). Enquanto o host tiver Node 22, os comandos rodam no container `node:26` via `scripts/toolbox.sh`. |
 
 ### Para responder quando a fase chegar (já previstas na seção 10.2 da espec. ou encontradas na leitura)
 

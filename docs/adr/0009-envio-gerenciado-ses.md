@@ -1,6 +1,6 @@
 # ADR-0009 — Envio gerenciado pelo Amazon SES
 
-- **Status:** Proposto
+- **Status:** Aceito (2026-12-18)
 - **Data:** 2026-12-18
 - **Decisores:** dono da plataforma; Claude (proposta)
 

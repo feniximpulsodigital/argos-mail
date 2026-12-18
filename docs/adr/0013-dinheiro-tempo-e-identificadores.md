@@ -1,6 +1,6 @@
 # ADR-0013 — Dinheiro, tempo e identificadores
 
-- **Status:** Proposto
+- **Status:** Aceito (2026-12-18)
 - **Data:** 2026-12-18
 - **Decisores:** dono da plataforma; Claude (proposta)
 

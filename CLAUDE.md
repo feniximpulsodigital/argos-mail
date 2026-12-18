@@ -53,7 +53,7 @@ docs/             PLANO.md, ADRs, runbooks
 
 ## 3. Stack
 
-Node.js 24 LTS · pnpm (via corepack) · Turborepo · TypeScript estrito · Fastify · Zod (+ OpenAPI gerado) ·
+Node.js 26 LTS · pnpm (via corepack) · Turborepo · TypeScript estrito · Fastify · Zod (+ OpenAPI gerado) ·
 PostgreSQL 18 · Drizzle · pg-boss · React + Vite + TanStack Router/Query · shadcn/ui + Tailwind ·
 mjml · liquidjs · AWS SDK v3 · Astro · pino · Vitest · Testcontainers · Playwright.
 Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
@@ -133,7 +133,7 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 
 ## 6. Ambiente local
 
-- Windows 11 + Docker Desktop. O Node local atual é 22; instale o **Node 24 LTS** (fixado em `.nvmrc`
+- Windows 11 + Docker Desktop. O Node local atual é 22; instale o **Node 26 LTS** (fixado em `.nvmrc`
   e `engines`).
 - Mailpit: UI em `http://localhost:8025`. Asaas: chave `$aact_hmlg_...` (sandbox) no `.env`.
 - Copie `.env.example` → `.env`. Nenhum segredo real vai para o git.
