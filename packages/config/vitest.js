@@ -6,14 +6,17 @@
 import { defineConfig } from 'vitest/config';
 
 const SOURCE_CONDITION = '@argos/source';
+// Condições padrão do Vite 6+ (não inclua "import" aqui: quebraria `require()` de pacotes CommonJS).
+const CLIENT_CONDITIONS = ['module', 'browser', 'development|production'];
+const SERVER_CONDITIONS = ['module', 'node', 'development|production'];
 
 /** @param {{ environment?: 'node' | 'jsdom' }} [options] */
 export function argosVitestConfig(options = {}) {
   return defineConfig(({ mode }) => {
     const integration = mode === 'integration';
     return {
-      resolve: { conditions: [SOURCE_CONDITION, 'import', 'module', 'browser', 'default'] },
-      ssr: { resolve: { conditions: [SOURCE_CONDITION, 'import', 'module', 'node', 'default'] } },
+      resolve: { conditions: [SOURCE_CONDITION, ...CLIENT_CONDITIONS] },
+      ssr: { resolve: { conditions: [SOURCE_CONDITION, ...SERVER_CONDITIONS] } },
       test: {
         environment: options.environment ?? 'node',
         include: integration ? ['src/**/*.int.test.ts'] : ['src/**/*.test.{ts,tsx}'],

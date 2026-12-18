@@ -13,12 +13,12 @@ que falhe o build.
 Na prática, o ecossistema JavaScript traz dependências transitivas com outras licenças **permissivas** que a
 lista original não cita, e que reprovariam o build sem trazer risco jurídico:
 
-| Licença       | Exemplo de pacote                                   | Natureza                    |
-| ------------- | --------------------------------------------------- | --------------------------- |
-| BlueOak-1.0.0 | `glob`, `lru-cache`, `minimatch` (versões recentes) | permissiva                  |
-| CC0-1.0       | vários pacotes de dados/tipos                       | domínio público             |
-| Python-2.0    | `argparse` (via `js-yaml`)                          | permissiva                  |
-| CC-BY-4.0     | `caniuse-lite` (via Vite/browserslist)              | dados, exige atribuição     |
+| Licença       | Exemplo de pacote                                    | Natureza                    |
+| ------------- | ---------------------------------------------------- | --------------------------- |
+| BlueOak-1.0.0 | `glob`, `lru-cache`, `minimatch` (versões recentes)  | permissiva                  |
+| CC0-1.0       | vários pacotes de dados/tipos                        | domínio público             |
+| Python-2.0    | `argparse` (via `js-yaml`)                           | permissiva                  |
+| CC-BY-4.0     | `caniuse-lite` (via Vite/browserslist)               | dados, exige atribuição     |
 | MPL-2.0       | `lightningcss` (via Vite e Tailwind v4, só no build) | copyleft fraco, por arquivo |
 
 E há dois casos que exigem atenção:
@@ -48,8 +48,8 @@ E há dois casos que exigem atenção:
 
 ### Exceções nominais aprovadas
 
-| Pacote                                            | Licença | Escopo   | Motivo                                        |
-| ------------------------------------------------- | ------- | -------- | --------------------------------------------- |
+| Pacote                                            | Licença | Escopo   | Motivo                                                         |
+| ------------------------------------------------- | ------- | -------- | -------------------------------------------------------------- |
 | `lightningcss` (+ `lightningcss-*` de plataforma) | MPL-2.0 | só build | usado pelo Vite e pelo Tailwind v4 no build; não é distribuído |
 
 ## Consequências

@@ -1,0 +1,4 @@
+{
+  "extends": "@argos/config/tsconfig.web.json",
+  "include": ["src"]
+}

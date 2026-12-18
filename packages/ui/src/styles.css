@@ -1,0 +1,9 @@
+@import 'tailwindcss';
+
+@source './';
+
+@theme {
+  --color-brand-50: oklch(0.97 0.02 250);
+  --color-brand-600: oklch(0.52 0.19 255);
+  --color-brand-700: oklch(0.45 0.18 258);
+}

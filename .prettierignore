@@ -7,3 +7,5 @@ pnpm-lock.yaml
 **/test-results/
 # Especificação escrita pelo dono: não reformatar.
 PROMPT-ARGOS-MAIL.md
+# Gerados pelo drizzle-kit.
+**/drizzle/meta/

@@ -1,0 +1,7 @@
+{
+  "extends": "@argos/config/tsconfig.web.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src", "vitest.config.ts"]
+}

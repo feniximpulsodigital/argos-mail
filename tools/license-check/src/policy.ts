@@ -49,9 +49,7 @@ const OWN_PACKAGE = /^(@argos\/|argos-mail$)/;
 // ---------------------------------------------------------------------------------------------
 // Expressões SPDX (subconjunto: identificadores, AND, OR, WITH e parênteses)
 
-type SpdxNode =
-  | { kind: 'license'; id: string }
-  | { kind: 'and' | 'or'; left: SpdxNode; right: SpdxNode };
+type SpdxNode = { kind: 'license'; id: string } | { kind: 'and' | 'or'; left: SpdxNode; right: SpdxNode };
 
 export class SpdxParseError extends Error {
   override readonly name = 'SpdxParseError';
@@ -180,7 +178,13 @@ export function evaluate(production: PnpmLicenseReport, all: PnpmLicenseReport):
       productionNames.add(pkg.name);
       const ban = banned(pkg.name);
       if (ban) {
-        violations.push({ package: pkg.name, versions: pkg.versions, license, scope: 'production', reason: ban.reason });
+        violations.push({
+          package: pkg.name,
+          versions: pkg.versions,
+          license,
+          scope: 'production',
+          reason: ban.reason,
+        });
       } else if (!satisfies(license, isAllowed)) {
         violations.push({
           package: pkg.name,

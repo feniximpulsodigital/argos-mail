@@ -71,7 +71,7 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 | `pnpm test:integration`                          | Integração com PostgreSQL real (Testcontainers; exige Docker)                |
 | `pnpm e2e`                                       | Playwright nos fluxos críticos                                               |
 | `pnpm build`                                     | Build de todos os apps e pacotes                                             |
-| `pnpm check:licenses`                                  | Verifica licenças contra a allowlist; falha se houver proibida               |
+| `pnpm check:licenses`                            | Verifica licenças contra a allowlist; falha se houver proibida               |
 | `pnpm --filter <app> db:generate` / `db:migrate` | Gera / aplica migrations Drizzle                                             |
 | `pnpm seed`                                      | Semente: 3 planos, tenant de exemplo, workspace, listas, contatos, templates |
 | `pnpm verify`                                    | Tudo acima que não depende de rede externa, na ordem do CI                   |

@@ -61,8 +61,15 @@ describe('política de licenças', () => {
   });
 
   it('proíbe sharp e os binários de libvips pelo nome', () => {
-    const all: PnpmLicenseReport = { 'Apache-2.0': [pkg('sharp')], 'LGPL-3.0-or-later': [pkg('@img/sharp-libvips-linux-x64')] };
-    expect(evaluate({}, all).violations.map((v) => v.package).sort()).toEqual(['@img/sharp-libvips-linux-x64', 'sharp']);
+    const all: PnpmLicenseReport = {
+      'Apache-2.0': [pkg('sharp')],
+      'LGPL-3.0-or-later': [pkg('@img/sharp-libvips-linux-x64')],
+    };
+    expect(
+      evaluate({}, all)
+        .violations.map((v) => v.package)
+        .sort(),
+    ).toEqual(['@img/sharp-libvips-linux-x64', 'sharp']);
   });
 
   it('ignora os pacotes do próprio monorepo', () => {

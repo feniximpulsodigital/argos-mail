@@ -1,0 +1,4 @@
+{
+  "extends": "@argos/config/tsconfig.node.json",
+  "include": ["src", "vitest.config.ts", "vite.config.ts", "drizzle.config.ts"]
+}
