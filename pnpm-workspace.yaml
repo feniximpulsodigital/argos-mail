@@ -2,3 +2,15 @@ packages:
   - apps/*
   - packages/*
   - tools/*
+
+# Scripts de instalação de dependências: nenhum é necessário (esbuild usa o binário do pacote de
+# plataforma; ssh2/cpu-features são acelerações opcionais do cliente Docker dos testes).
+allowBuilds:
+  cpu-features: false
+  esbuild: false
+  protobufjs: false
+  ssh2: false
+
+# O Astro traz o sharp como dependência opcional; ele embute libvips (LGPL-3.0), proibida pelo ADR-0008.
+overrides:
+  '*>sharp:optional': '-'

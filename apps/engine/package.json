@@ -4,8 +4,11 @@
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "dev": "node --watch --conditions=@argos/source --env-file-if-exists=../../.env src/main.ts",
+    "dev": "node --watch --conditions=@argos/source --env-file-if-exists=.env src/main.ts",
     "dev:web": "vite",
     "build": "tsc -p tsconfig.build.json && vite build && node -e \"require('node:fs').cpSync('drizzle', 'dist/drizzle', { recursive: true })\"",
     "start": "node dist/server/main.js",

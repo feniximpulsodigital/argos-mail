@@ -1,0 +1,23 @@
+{
+  "name": "@argos/site",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview",
+    "typecheck": "astro check",
+    "test": "vitest run",
+    "test:integration": "vitest run --mode integration"
+  },
+  "devDependencies": {
+    "@argos/config": "workspace:*",
+    "@astrojs/check": "^0.9.12",
+    "@astrojs/sitemap": "^3.7.8",
+    "astro": "^7.5.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

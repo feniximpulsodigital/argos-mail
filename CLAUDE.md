@@ -35,8 +35,11 @@ apps/engine   Produto do cliente (um por silo): API /v1 + workers + console + p�
 packages/shared   Tipos, schemas Zod, contrato da API interna master↔engine, utilitários (dinheiro, datas, HMAC)
 packages/email    Renderização (árvore de blocos → MJML → HTML, Liquid) e adaptador de envio (SES)
 packages/ui       Componentes React compartilhados (shadcn/ui + Tailwind) e i18n
-packages/config   Presets de tsconfig, ESLint e Prettier
-infra/            docker compose de dev, definição do silo, guias do Easypanel
+packages/server-kit  Helpers Fastify comuns: erros RFC 9457, logger com redação de segredos, SPA
+packages/config   Presets de tsconfig e Vitest (ESLint e Prettier ficam na raiz)
+tools/license-check  Verificação de licenças (ADR-0008)
+scripts/toolbox.sh   Roda comandos num container node:26
+infra/            dev/ (compose), docker/ (Dockerfile dos apps), toolbox/; guias do Easypanel virão
 docs/             PLANO.md, ADRs, runbooks
 ```
 
@@ -58,23 +61,27 @@ PostgreSQL 18 · Drizzle · pg-boss · React + Vite + TanStack Router/Query · s
 mjml · liquidjs · AWS SDK v3 · Astro · pino · Vitest · Testcontainers · Playwright.
 Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 
-## 4. Comandos (criados na Fase 1)
+## 4. Comandos
 
-| Comando                                          | O que faz                                                                    |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `corepack enable && pnpm install`                | Instala dependências (versão do pnpm fixada em `packageManager`)             |
-| `pnpm dev:infra`                                 | Sobe o compose de dev (Postgres, Mailpit, Traefik, S3 local)                 |
-| `pnpm dev`                                       | Sobe master, engine e site com hot reload (Turborepo)                        |
-| `pnpm typecheck`                                 | `tsc --noEmit` em todos os pacotes                                           |
-| `pnpm lint`                                      | ESLint + Prettier (checagem)                                                 |
-| `pnpm test`                                      | Testes unitários (Vitest)                                                    |
-| `pnpm test:integration`                          | Integração com PostgreSQL real (Testcontainers; exige Docker)                |
-| `pnpm e2e`                                       | Playwright nos fluxos críticos                                               |
-| `pnpm build`                                     | Build de todos os apps e pacotes                                             |
-| `pnpm check:licenses`                            | Verifica licenças contra a allowlist; falha se houver proibida               |
-| `pnpm --filter <app> db:generate` / `db:migrate` | Gera / aplica migrations Drizzle                                             |
-| `pnpm seed`                                      | Semente: 3 planos, tenant de exemplo, workspace, listas, contatos, templates |
-| `pnpm verify`                                    | Tudo acima que não depende de rede externa, na ordem do CI                   |
+| Comando                                                                     | O que faz                                                                                                                       |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `npm i -g pnpm && pnpm install`                                             | Instala dependências (o pnpm respeita a versão fixada em `packageManager`; o Node 26 não traz mais o corepack)                  |
+| `scripts/toolbox.sh <comando>`                                              | Roda qualquer comando abaixo num container `node:26` (enquanto o host não tiver Node 26). Ex.: `scripts/toolbox.sh pnpm verify` |
+| `pnpm dev:infra` / `pnpm dev:infra:down`                                    | Sobe / derruba o compose de dev (Postgres master e silo, Mailpit, Traefik, SeaweedFS)                                           |
+| `pnpm --filter @argos/engine dev`                                           | Engine com hot reload (lê `apps/engine/.env`); `dev:web` sobe o console no Vite                                                 |
+| `pnpm --filter @argos/master dev`                                           | Master com hot reload (lê `apps/master/.env`); `dev:web` sobe o painel no Vite                                                  |
+| `pnpm --filter @argos/site dev`                                             | Site de vendas (Astro)                                                                                                          |
+| `pnpm typecheck`                                                            | `tsc` em todos os pacotes (e `astro check` no site)                                                                             |
+| `pnpm lint`                                                                 | ESLint (regras com tipo) + Prettier (checagem); `pnpm format` corrige a formatação                                              |
+| `pnpm test`                                                                 | Testes unitários (Vitest, `*.test.ts`)                                                                                          |
+| `pnpm test:integration`                                                     | Integração com PostgreSQL real (Testcontainers, `*.int.test.ts`; exige Docker)                                                  |
+| `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                                           |
+| `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                                       |
+| `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                                          |
+| `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                                              |
+| `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                                 |
+
+Ainda não existem (entram nas fases indicadas): `pnpm e2e` com Playwright (Fase 2) e `pnpm seed` (Fases 2 e 4).
 
 ## 5. Convenções
 
@@ -139,7 +146,12 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 
 ## 6. Ambiente local
 
-- Windows 11 + Docker Desktop. O Node local atual é 22; instale o **Node 26 LTS** (fixado em `.nvmrc`
-  e `engines`).
-- Mailpit: UI em `http://localhost:8025`. Asaas: chave `$aact_hmlg_...` (sandbox) no `.env`.
-- Copie `.env.example` → `.env`. Nenhum segredo real vai para o git.
+- Windows 11 + Docker Desktop (precisa estar aberto). O Node do host é 22; o projeto exige **Node 26 LTS**
+  (`.nvmrc`, `engines`). Até instalar o 26, use `scripts/toolbox.sh` (sincroniza o código num volume e
+  devolve ao host o lockfile, os `package.json` e as migrations geradas).
+- Pacotes internos exportam a condição `@argos/source` (código-fonte TS): testes, Vite e `node --conditions`
+  usam o fonte direto; o build e a produção usam `dist/`.
+- Mailpit: `http://localhost:8025` · painel do Traefik: `http://localhost:8080` · S3 local: `http://localhost:8333`
+  (credenciais de dev `argos-dev` / `argos-dev-secret`).
+- Copie `apps/engine/.env.example` → `apps/engine/.env` (e o do master). Asaas sempre com chave `$aact_hmlg_...`
+  (sandbox). Nenhum segredo real vai para o git.

@@ -1,0 +1,110 @@
+# CI do Argos Mail: tudo precisa estar verde para entrar na main (CLAUDE.md, regra 3).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: typecheck · lint · testes · build · licenças
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6 # versão lida do campo packageManager
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Testes unitários
+        run: pnpm test
+
+      - name: Testes de integração (PostgreSQL real via Testcontainers)
+        run: pnpm test:integration
+
+      - name: Build
+        run: pnpm build
+
+      - name: Licenças (ADR-0008)
+        run: pnpm check:licenses
+
+  images:
+    name: imagens Docker (build sem publicar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - app: engine
+            port: 3000
+          - app: master
+            port: 4000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: infra/docker/node-app.Dockerfile
+          build-args: |
+            APP=${{ matrix.app }}
+            PORT=${{ matrix.port }}
+            VERSION=${{ github.sha }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  # Publicação no GHCR com tag de versão: habilitada na Fase 10 (docs/PLANO.md).
+  publish:
+    name: publicar imagens no GHCR
+    if: ${{ false }}
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - app: engine
+            port: 3000
+          - app: master
+            port: 4000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: infra/docker/node-app.Dockerfile
+          build-args: |
+            APP=${{ matrix.app }}
+            PORT=${{ matrix.port }}
+            VERSION=${{ github.ref_name }}
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/argos-${{ matrix.app }}:${{ github.ref_name }}

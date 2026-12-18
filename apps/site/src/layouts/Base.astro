@@ -1,0 +1,27 @@
+---
+import { buildSeo } from '../seo.ts';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const seo = buildSeo({ title, description, path: Astro.url.pathname });
+---
+
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{seo.title}</title>
+    <meta name="description" content={seo.description} />
+    <link rel="canonical" href={seo.canonical} />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    {Object.entries(seo.openGraph).map(([property, content]) => <meta property={property} content={content} />)}
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

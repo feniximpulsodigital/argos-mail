@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "turbo run dev",
-    "dev:infra": "docker compose -f infra/dev/compose.yml --env-file .env up -d",
-    "dev:infra:down": "docker compose -f infra/dev/compose.yml --env-file .env down",
+    "dev:infra": "docker compose -f infra/dev/compose.yml up -d --wait",
+    "dev:infra:down": "docker compose -f infra/dev/compose.yml down",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "eslint . --max-warnings=0 && prettier --check .",

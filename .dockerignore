@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.turbo
+**/.astro
+**/coverage
+**/playwright-report
+**/test-results
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.github
+.vscode
+.idea
+docs
+*.md

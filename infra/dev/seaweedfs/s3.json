@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "argos-dev",
+      "credentials": [{ "accessKey": "argos-dev", "secretKey": "argos-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}
