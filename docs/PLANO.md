@@ -94,12 +94,27 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] `pnpm install && pnpm verify` passa do zero num clone limpo (saída anexada).
-- [ ] `pnpm check:licenses` passa no repositório e **falha** no teste com fixture proibida.
-- [ ] `pnpm dev:infra` sobe todos os serviços; Mailpit acessível em `localhost:8025`.
-- [ ] `docker build` de master e engine conclui; `GET /health` responde 200 nos containers.
-- [ ] Testes de HMAC e do contrato da API interna verdes.
-- [ ] CI verde no primeiro push (quando houver remoto).
+- [x] `pnpm install && pnpm verify` passa do zero num clone limpo (saída anexada).
+- [x] `pnpm check:licenses` passa no repositório e **falha** no teste com fixture proibida.
+- [x] `pnpm dev:infra` sobe todos os serviços; Mailpit acessível em `localhost:8025`.
+- [x] `docker build` de master e engine conclui; `GET /health` responde 200 nos containers.
+- [x] Testes de HMAC e do contrato da API interna verdes.
+- [ ] CI verde no primeiro push (pendente: o repositório remoto ainda não existe).
+
+### Resultado da Fase 1 (2026-12-18)
+
+- **Verificação:** `pnpm verify` verde num clone limpo, em `node:26` (83 testes unitários, 4 de integração com
+  PostgreSQL 18 real, 533 dependências de terceiros dentro da política de licenças).
+- **Imagens:** engine e master sobem com `healthy`. O engine aplica as migrations no boot, responde `/health`, serve a
+  SPA e atende `/internal/health` assinado na porta interna, que não é publicada; replay e requisição sem assinatura
+  dão 401.
+- **Diferenças em relação às tarefas acima:**
+  - os helpers HTTP comuns viraram o pacote `packages/server-kit`;
+  - o verificador de licenças é próprio (`tools/license-check`), lendo o relatório do pnpm;
+  - o S3 de dev é o SeaweedFS (P2);
+  - a toolbox `node:26` (`scripts/toolbox.sh`) supre a falta do Node 26 no host;
+  - o `sharp` é removido por override do pnpm.
+- **Pendências:** CI no GitHub (sem remoto), `pnpm e2e` (entra com o primeiro fluxo E2E da Fase 2).
 
 ## Fase 2 — Master: núcleo
 
