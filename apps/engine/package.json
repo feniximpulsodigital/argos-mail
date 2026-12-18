@@ -21,6 +21,8 @@
     "@argos/server-kit": "workspace:*",
     "@argos/shared": "workspace:*",
     "@argos/ui": "workspace:*",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/rate-limit": "^11.3.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.10",
     "i18next": "^27.2.13",

@@ -8,6 +8,13 @@
       "when": 1797623196458,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797628722312,
+      "tag": "0001_console_access",
+      "breakpoints": true
     }
   ]
 }

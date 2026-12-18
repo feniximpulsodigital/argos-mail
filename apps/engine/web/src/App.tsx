@@ -1,35 +1,222 @@
-import { Button } from '@argos/ui';
-import { useState } from 'react';
+import { Alert, ApiError, Button, Card, createApiClient, TextField } from '@argos/ui';
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-type Status = { kind: 'idle' } | { kind: 'ok'; version: string } | { kind: 'error' };
+/**
+ * Console mínimo da Fase 2: ativação da conta do owner, login e página inicial. O console completo
+ * (rotas, menus, módulos) chega na Fase 4.
+ */
+const api = createApiClient({ csrfHeader: 'x-argos-csrf' });
 
-export function App() {
+interface ConsoleUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'owner' | 'member';
+}
+
+interface SessionResponse {
+  user: ConsoleUser;
+  csrf_token: string;
+}
+
+function navigate(path: string) {
+  window.history.replaceState(null, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+function usePath(): string {
+  const [path, setPath] = useState(window.location.pathname);
+  useEffect(() => {
+    const update = () => {
+      setPath(window.location.pathname);
+    };
+    window.addEventListener('popstate', update);
+    return () => {
+      window.removeEventListener('popstate', update);
+    };
+  }, []);
+  return path;
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError ? (error.problem.detail ?? error.problem.title) : fallback;
+}
+
+function Shell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-6">
+      <p className="text-center text-2xl font-semibold text-brand-700">{t('app.name')}</p>
+      {children}
+    </main>
+  );
+}
 
-  async function checkStatus() {
+function ActivatePage() {
+  const { t } = useTranslation();
+  const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    if (password !== confirm) {
+      setError(t('activate.mismatch'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
     try {
-      const response = await fetch('/health');
-      const body = (await response.json()) as { version?: string };
-      setStatus(response.ok ? { kind: 'ok', version: body.version ?? '?' } : { kind: 'error' });
-    } catch {
-      setStatus({ kind: 'error' });
+      await api.request('POST', '/console-api/activation', { token, password });
+      navigate('/');
+    } catch (err) {
+      setError(errorMessage(err, t('common.unexpectedError')));
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-4 p-8">
-      <h1 className="text-3xl font-semibold">{t('app.name')}</h1>
-      <p className="text-lg font-medium">{t('app.underConstruction')}</p>
-      <p className="text-slate-600">{t('app.description')}</p>
-      <div className="flex items-center gap-4">
-        <Button onClick={() => void checkStatus()}>{t('app.checkStatus')}</Button>
-        {status.kind === 'ok' && (
-          <span className="text-green-700">{t('app.statusOk', { version: status.version })}</span>
+    <Shell>
+      <Card className="flex flex-col gap-4">
+        <h1 className="text-xl font-semibold">{t('activate.title')}</h1>
+        {!token ? (
+          <Alert tone="error">{t('activate.missingToken')}</Alert>
+        ) : (
+          <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+            <p className="text-sm text-slate-600">{t('activate.intro')}</p>
+            <TextField
+              label={t('activate.password')}
+              hint={t('activate.passwordHint')}
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={12}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+              }}
+            />
+            <TextField
+              label={t('activate.confirm')}
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirm}
+              onChange={(event) => {
+                setConfirm(event.target.value);
+              }}
+            />
+            {error && <Alert tone="error">{error}</Alert>}
+            <Button type="submit" disabled={busy}>
+              {t('activate.submit')}
+            </Button>
+          </form>
         )}
-        {status.kind === 'error' && <span className="text-red-700">{t('app.statusError')}</span>}
-      </div>
-    </main>
+      </Card>
+    </Shell>
   );
+}
+
+function LoginPage() {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.request('POST', '/console-api/session', { email, password });
+      navigate('/');
+    } catch (err) {
+      setError(errorMessage(err, t('common.unexpectedError')));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Shell>
+      <Card>
+        <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+          <h1 className="text-xl font-semibold">{t('login.title')}</h1>
+          <TextField
+            label={t('login.email')}
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+            }}
+          />
+          <TextField
+            label={t('login.password')}
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value);
+            }}
+          />
+          {error && <Alert tone="error">{error}</Alert>}
+          <Button type="submit" disabled={busy}>
+            {t('login.submit')}
+          </Button>
+        </form>
+      </Card>
+    </Shell>
+  );
+}
+
+function HomePage() {
+  const { t } = useTranslation();
+  const [session, setSession] = useState<SessionResponse | null>(null);
+
+  useEffect(() => {
+    api
+      .request<SessionResponse>('GET', '/console-api/session')
+      .then((response) => {
+        api.setCsrfToken(response.csrf_token);
+        setSession(response);
+      })
+      .catch(() => {
+        navigate('/login');
+      });
+  }, []);
+
+  async function logout() {
+    await api.request('DELETE', '/console-api/session');
+    api.setCsrfToken(null);
+    navigate('/login');
+  }
+
+  if (!session) return <Shell>{t('common.loading')}</Shell>;
+  return (
+    <Shell>
+      <Card className="flex flex-col gap-3">
+        <h1 className="text-xl font-semibold">{t('home.greeting', { name: session.user.name })}</h1>
+        <p className="text-sm text-slate-600">{t('home.intro')}</p>
+        <p className="text-xs text-slate-500">{t('home.signedInAs', { email: session.user.email })}</p>
+        <Button variant="secondary" onClick={() => void logout()}>
+          {t('home.logout')}
+        </Button>
+      </Card>
+    </Shell>
+  );
+}
+
+export function App() {
+  const path = usePath();
+  if (path === '/activate') return <ActivatePage />;
+  if (path === '/login') return <LoginPage />;
+  return <HomePage />;
 }

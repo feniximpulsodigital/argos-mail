@@ -1,4 +1,7 @@
 import {
+  bootstrapBodySchema,
+  type BootstrapBody,
+  type BootstrapResponse,
   engineInternalRoutes,
   healthResponseSchema,
   INTERNAL_API_VERSION,
@@ -7,8 +10,7 @@ import {
 } from '@argos/shared/internal-api';
 import { systemClock, type Clock } from '@argos/shared/dates';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
-import type { DatabaseHealth } from '../db/client.ts';
-import { registerProblemHandlers, sendProblem } from '@argos/server-kit';
+import { registerProblemHandlers, sendProblem, type DatabaseHealth } from '@argos/server-kit';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -22,14 +24,16 @@ export interface InternalAppDeps {
   secrets: readonly string[];
   nonceStore: NonceStore;
   checkDatabase: () => Promise<DatabaseHealth>;
+  /** `POST /internal/bootstrap`; ausente nos testes sem banco. */
+  bootstrap?: (body: BootstrapBody) => Promise<BootstrapResponse>;
   clock?: Clock;
   logger?: FastifyServerOptions['logger'];
 }
 
 /**
  * API interna do engine (ADR-0005): só escuta na rede interna do silo e toda requisição precisa
- * de assinatura HMAC válida. Nesta fase só existe `/internal/health`; os demais endpoints do
- * contrato entram na Fase 4.
+ * de assinatura HMAC válida. Nesta fase existem `/internal/health` e `/internal/bootstrap`; os demais
+ * endpoints do contrato entram na Fase 4.
  */
 export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
   const clock = deps.clock ?? systemClock;
@@ -81,6 +85,13 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
       suspended: false, // estado de suspensão entra na Fase 4
     });
   });
+
+  const bootstrap = deps.bootstrap;
+  if (bootstrap) {
+    app.post(engineInternalRoutes.bootstrap.path, async (request) =>
+      bootstrap(bootstrapBodySchema.parse(request.body)),
+    );
+  }
 
   return app;
 }

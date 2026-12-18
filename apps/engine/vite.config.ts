@@ -8,5 +8,12 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { conditions: ['@argos/source', ...defaultClientConditions] },
   build: { outDir: '../dist/web', emptyOutDir: true },
-  server: { port: 5174, proxy: { '/v1': 'http://localhost:3000', '/health': 'http://localhost:3000' } },
+  server: {
+    port: 5174,
+    proxy: {
+      '/v1': 'http://localhost:3000',
+      '/console-api': 'http://localhost:3000',
+      '/health': 'http://localhost:3000',
+    },
+  },
 });

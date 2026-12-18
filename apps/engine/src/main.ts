@@ -1,32 +1,41 @@
+import { checkDatabase, createPool, loggerOptions, PgNonceStore } from '@argos/server-kit';
+import { systemClock } from '@argos/shared/dates';
 import pino from 'pino';
 import { loadConfig } from './config.ts';
-import { checkDatabase, createDatabase, createPool, runMigrations } from './db/client.ts';
-import { loggerOptions } from '@argos/server-kit';
+import { ConsoleAuthService } from './console/auth-service.ts';
+import { createDatabase, migrateEngine } from './db/client.ts';
 import { buildInternalApp } from './internal/internal-app.ts';
-import { PgNonceStore } from './internal/pg-nonce-store.ts';
 import { buildPublicApp } from './public-app.ts';
+import { SiloService } from './silo/bootstrap.ts';
+import { startHeartbeat } from './silo/heartbeat.ts';
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'engine' });
 
-const pool = createPool(config.DATABASE_URL, config.DATABASE_POOL_MAX);
-const db = createDatabase(pool);
+const pool = createPool(config.DATABASE_URL, config.DATABASE_POOL_MAX, 'argos-engine');
 
-await runMigrations(pool);
+await migrateEngine(pool);
 log.info('migrations aplicadas');
 
-const nonceStore = new PgNonceStore(db);
+const db = createDatabase(pool);
+const nonceStore = new PgNonceStore(pool);
+const silo = new SiloService(db, systemClock, config.PUBLIC_URL);
 
 const publicApp = await buildPublicApp({
   version: config.ARGOS_VERSION,
   logger: loggerOptions(config.LOG_LEVEL),
   webRoot: config.WEB_ROOT,
+  console: {
+    auth: new ConsoleAuthService(db, systemClock, config.SESSION_TTL_HOURS),
+    cookieSecure: config.COOKIE_SECURE,
+  },
 });
 const internalApp = buildInternalApp({
   version: config.ARGOS_VERSION,
   secrets: config.INTERNAL_API_SECRETS,
   nonceStore,
   checkDatabase: () => checkDatabase(pool),
+  bootstrap: (body) => silo.bootstrap(body),
   logger: loggerOptions(config.LOG_LEVEL),
 });
 
@@ -40,12 +49,29 @@ const purgeTimer = setInterval(() => {
 }, 60_000);
 purgeTimer.unref();
 
+const [currentSecret] = config.INTERNAL_API_SECRETS;
+const stopHeartbeat =
+  config.MASTER_URL && config.TENANT_ID && currentSecret
+    ? startHeartbeat({
+        masterUrl: config.MASTER_URL,
+        secret: currentSecret,
+        tenantId: config.TENANT_ID,
+        version: config.ARGOS_VERSION,
+        intervalMs: config.HEARTBEAT_INTERVAL_SECONDS * 1000,
+        checkHealthy: async () => (await checkDatabase(pool)).ok,
+        onError: (error) => {
+          log.warn({ err: error }, 'falha ao enviar heartbeat ao master');
+        },
+      })
+    : () => undefined;
+
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   log.info({ signal }, 'encerrando');
   clearInterval(purgeTimer);
+  stopHeartbeat();
   await Promise.allSettled([publicApp.close(), internalApp.close()]);
   await pool.end();
 }
