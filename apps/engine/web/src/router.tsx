@@ -1,0 +1,84 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
+import { sessionQuery } from './api.ts';
+import { Layout } from './layout.tsx';
+import { ApiKeysPage } from './pages/api-keys.tsx';
+import { AuditLogPage } from './pages/audit-log.tsx';
+import { ActivatePage, LoginPage, SupportEntryPage } from './pages/auth.tsx';
+import { ContactDetailPage, ContactsPage } from './pages/contacts.tsx';
+import { FieldsPage } from './pages/fields.tsx';
+import { HomePage, PlanPage } from './pages/home.tsx';
+import { ImportsPage } from './pages/imports.tsx';
+import { ListDetailPage, ListsPage } from './pages/lists.tsx';
+import { MePage } from './pages/me.tsx';
+import { MembersPage } from './pages/members.tsx';
+import { WorkspacesPage } from './pages/workspaces.tsx';
+
+const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Outlet });
+
+const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage });
+const activateRoute = createRoute({ getParentRoute: () => rootRoute, path: '/activate', component: ActivatePage });
+const supportRoute = createRoute({ getParentRoute: () => rootRoute, path: '/suporte', component: SupportEntryPage });
+
+/** Área autenticada: só com sessão completa (senha ou código + 2FA, quando ativo). */
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  component: Layout,
+  beforeLoad: async ({ context }) => {
+    const session = await context.queryClient.query({ ...sessionQuery, staleTime: 'static' }).catch(() => null);
+    if (session?.stage !== 'active') {
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- o TanStack Router redireciona lançando o objeto de redirect
+      throw redirect({ to: '/login' });
+    }
+  },
+});
+
+const homeRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: HomePage });
+const contactsRoute = createRoute({ getParentRoute: () => appRoute, path: '/contacts', component: ContactsPage });
+const contactRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/contacts/$contactId',
+  component: ContactDetailPage,
+});
+const listsRoute = createRoute({ getParentRoute: () => appRoute, path: '/lists', component: ListsPage });
+const listRoute = createRoute({ getParentRoute: () => appRoute, path: '/lists/$listId', component: ListDetailPage });
+const importsRoute = createRoute({ getParentRoute: () => appRoute, path: '/imports', component: ImportsPage });
+const fieldsRoute = createRoute({ getParentRoute: () => appRoute, path: '/fields', component: FieldsPage });
+const apiKeysRoute = createRoute({ getParentRoute: () => appRoute, path: '/api-keys', component: ApiKeysPage });
+const auditLogRoute = createRoute({ getParentRoute: () => appRoute, path: '/audit-log', component: AuditLogPage });
+const workspacesRoute = createRoute({ getParentRoute: () => appRoute, path: '/workspaces', component: WorkspacesPage });
+const membersRoute = createRoute({ getParentRoute: () => appRoute, path: '/members', component: MembersPage });
+const planRoute = createRoute({ getParentRoute: () => appRoute, path: '/plano', component: PlanPage });
+const meRoute = createRoute({ getParentRoute: () => appRoute, path: '/me', component: MePage });
+
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  activateRoute,
+  supportRoute,
+  appRoute.addChildren([
+    homeRoute,
+    contactsRoute,
+    contactRoute,
+    listsRoute,
+    listRoute,
+    importsRoute,
+    fieldsRoute,
+    apiKeysRoute,
+    auditLogRoute,
+    workspacesRoute,
+    membersRoute,
+    planRoute,
+    meRoute,
+  ]),
+]);
+
+export function createAppRouter(queryClient: QueryClient) {
+  return createRouter({ routeTree, context: { queryClient }, defaultPreload: false });
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>;
+  }
+}

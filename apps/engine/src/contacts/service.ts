@@ -5,7 +5,7 @@
  */
 import type { Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
-import { problems } from '@argos/server-kit';
+import { HttpProblem, problems } from '@argos/server-kit';
 import { and, asc, desc, eq, ilike, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertCan, recordAudit, requirePermission, workspaceOf } from '../access/audit.ts';
@@ -58,6 +58,17 @@ export const contactInputSchema = z.object({ email: emailInput, ...contactFields
 export const contactUpdateSchema = z.object({ email: emailInput.optional(), ...contactFields });
 export type ContactInput = z.infer<typeof contactInputSchema>;
 export type ContactUpdate = z.infer<typeof contactUpdateSchema>;
+
+/** Lote pela API: até 1000 contatos por chamada; cada item tem o próprio resultado. */
+export const CONTACT_BATCH_MAX = 1000;
+export const contactBatchSchema = z.object({
+  contacts: z.array(contactInputSchema).min(1).max(CONTACT_BATCH_MAX),
+  update_existing: z.boolean().default(true),
+});
+
+export type BatchItemResult =
+  | { index: number; email: string; status: 'created' | 'updated' | 'skipped'; id: string }
+  | { index: number; email: string; status: 'error'; error: string };
 
 export const contactQuerySchema = z.object({
   cursor: z.uuid().optional(),
@@ -257,6 +268,50 @@ export class ContactsService {
     });
     void this.#deps.usage.checkSoftLimits().catch(() => undefined);
     return serializeContact(await this.#find(workspaceId, row.id));
+  }
+
+  /**
+   * Cria ou atualiza vários contatos (as mesmas regras de `create` e `update`, item a item). Um item com
+   * erro (campo inválido, limite do plano) não interrompe os outros.
+   */
+  async upsertBatch(actor: Actor, input: z.infer<typeof contactBatchSchema>) {
+    const workspaceId = workspaceOf(actor);
+    await requirePermission(this.#deps.db, actor, 'contacts.write', {
+      action: 'contacts.batch',
+      details: { size: input.contacts.length },
+    });
+    const results: BatchItemResult[] = [];
+    for (const [index, item] of input.contacts.entries()) {
+      try {
+        const existing = await this.findByEmail(workspaceId, item.email);
+        if (existing && !input.update_existing) {
+          results.push({ index, email: item.email, status: 'skipped', id: existing.id });
+        } else if (existing) {
+          const { email: _email, ...changes } = item;
+          await this.update(actor, existing.id, changes);
+          results.push({ index, email: item.email, status: 'updated', id: existing.id });
+        } else {
+          const created = await this.create(actor, item);
+          results.push({ index, email: item.email, status: 'created', id: created.id });
+        }
+      } catch (error) {
+        if (!(error instanceof HttpProblem)) throw error;
+        results.push({
+          index,
+          email: item.email,
+          status: 'error',
+          error: error.problem.detail ?? error.problem.title,
+        });
+      }
+    }
+    const total = (status: BatchItemResult['status']) => results.filter((r) => r.status === status).length;
+    return {
+      created: total('created'),
+      updated: total('updated'),
+      skipped: total('skipped'),
+      errors: total('error'),
+      results,
+    };
   }
 
   async update(actor: Actor, id: string, input: ContactUpdate) {

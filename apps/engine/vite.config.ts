@@ -14,6 +14,8 @@ export default defineConfig({
       '/v1': 'http://localhost:3000',
       '/console-api': 'http://localhost:3000',
       '/health': 'http://localhost:3000',
+      '/public': 'http://localhost:3000',
+      '/p/': 'http://localhost:3000',
     },
   },
 });

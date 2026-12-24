@@ -196,6 +196,7 @@ export const messages = {
         provisioning: 'Provisionamento',
         plan_change: 'Troca de plano',
         billing: 'Cobrança',
+        support: 'Acesso do suporte',
       },
       runStatus: { pending: 'Na fila', running: 'Em andamento', succeeded: 'Concluído', failed: 'Falhou' },
       steps: {

@@ -9,7 +9,12 @@ import { z } from 'zod';
 import { apiKeyInputSchema } from '../api-keys/service.ts';
 import { fieldInputSchema } from '../contacts/fields.ts';
 import { importMappingSchema, MAX_IMPORT_BYTES } from '../contacts/imports.ts';
-import { contactInputSchema, contactQuerySchema, contactUpdateSchema } from '../contacts/service.ts';
+import {
+  contactBatchSchema,
+  contactInputSchema,
+  contactQuerySchema,
+  contactUpdateSchema,
+} from '../contacts/service.ts';
 import type { Services } from '../context.ts';
 import { v1Actor } from '../http/actor.ts';
 import { listInputSchema, listUpdateSchema, membersQuerySchema, subscribeSchema } from '../lists/service.ts';
@@ -68,6 +73,11 @@ export function registerV1Routes(app: FastifyInstance, services: Services, perMi
     const created = await contacts.create(await actor(request), contactInputSchema.parse(request.body));
     return reply.status(201).send(created);
   });
+
+  /** Lote: cria ou atualiza até 1000 contatos; o resultado vem item a item. */
+  app.post('/v1/contact-batches', async (request) =>
+    contacts.upsertBatch(await actor(request), contactBatchSchema.parse(request.body)),
+  );
 
   app.get('/v1/contacts/:id', async (request) => contacts.get(await actor(request), idParams.parse(request.params).id));
 

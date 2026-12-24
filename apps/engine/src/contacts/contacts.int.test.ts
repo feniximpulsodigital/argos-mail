@@ -388,3 +388,62 @@ describe('importação CSV e memória de supressão', () => {
     await h.signed('PUT', '/internal/limits', bootstrapBody().settings);
   });
 });
+
+describe('lote de contatos pela API', () => {
+  it('cria, atualiza ou ignora item a item, sem parar no item com erro', async () => {
+    await createContact('lote-existente@exemplo.test', { first_name: 'Antigo' });
+    const batch = (payload: Record<string, unknown>) =>
+      owner.request({ method: 'POST', url: '/v1/contact-batches', payload });
+
+    const response = await batch({
+      contacts: [
+        { email: 'Lote-Novo@Exemplo.test', first_name: 'Novo' },
+        { email: 'lote-existente@exemplo.test', first_name: 'Atualizado' },
+        { email: 'lote-ruim@exemplo.test', custom: { campo_que_nao_existe: 1 } },
+      ],
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{
+      created: number;
+      updated: number;
+      errors: number;
+      results: { index: number; email: string; status: string; error?: string }[];
+    }>();
+    expect(body).toMatchObject({ created: 1, updated: 1, skipped: 0, errors: 1 });
+    expect(body.results.map((r) => [r.index, r.email, r.status])).toEqual([
+      [0, 'lote-novo@exemplo.test', 'created'],
+      [1, 'lote-existente@exemplo.test', 'updated'],
+      [2, 'lote-ruim@exemplo.test', 'error'],
+    ]);
+    expect(body.results[2]?.error).toBeTruthy();
+    const updated = await h.pool.query("SELECT first_name FROM contacts WHERE email = 'lote-existente@exemplo.test'");
+    expect((updated.rows[0] as { first_name: string }).first_name).toBe('Atualizado');
+
+    const skipped = await batch({
+      contacts: [{ email: 'lote-existente@exemplo.test', first_name: 'Outra vez' }],
+      update_existing: false,
+    });
+    expect(skipped.json()).toMatchObject({ skipped: 1, updated: 0 });
+
+    // Email inválido é erro de validação do corpo inteiro (422), como em qualquer rota.
+    expect((await batch({ contacts: [{ email: 'nao-e-email' }] })).statusCode).toBe(422);
+    expect((await batch({ contacts: [] })).statusCode).toBe(422);
+  });
+
+  it('chave sem contacts.write recebe 403 nomeando a permissão', async () => {
+    const key = await owner.request({
+      method: 'POST',
+      url: '/v1/api-keys',
+      payload: { name: 'só leitura', permissions: ['contacts.read'] },
+    });
+    const secret = key.json<{ secret: string }>().secret;
+    const denied = await h.publicApp.inject({
+      method: 'POST',
+      url: '/v1/contact-batches',
+      headers: { authorization: `Bearer ${secret}` },
+      payload: { contacts: [{ email: 'x@exemplo.test' }] },
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toMatchObject({ required_permission: 'contacts.write' });
+  });
+});

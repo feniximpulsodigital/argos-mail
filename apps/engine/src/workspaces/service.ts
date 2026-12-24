@@ -177,16 +177,6 @@ export class WorkspacesService {
     return serializeWorkspace(row);
   }
 
-  /** Workspace padrão criado no bootstrap do silo. */
-  async ensureDefault(): Promise<void> {
-    const { db, clock } = this.#deps;
-    const [any] = await db.select({ id: workspaces.id }).from(workspaces).limit(1);
-    if (any) return;
-    await db
-      .insert(workspaces)
-      .values({ id: uuidv7(), name: 'Principal', createdAt: clock.now(), updatedAt: clock.now() });
-  }
-
   // --- Membros -------------------------------------------------------------------------------
 
   async listMembers(actor: Actor) {

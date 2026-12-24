@@ -175,6 +175,7 @@ export function TenantDetailPage() {
       api.request<{ login_url: string; expires_at: string }>('POST', `/api/tenants/${tenantId}/support-sessions`, {
         reason,
       }),
+    onSuccess: invalidate,
   });
   const addNote = useMutation({
     mutationFn: () => api.request('POST', `/api/tenants/${tenantId}/notes`, { text: note }),
