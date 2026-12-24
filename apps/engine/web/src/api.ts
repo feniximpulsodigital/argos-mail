@@ -38,6 +38,10 @@ export interface Workspace {
   audit_retention_days: number;
   turnstile_site_key: string | null;
   turnstile_configured: boolean;
+  track_opens: boolean;
+  track_clicks: boolean;
+  track_without_consent: boolean;
+  tracking_domain: string | null;
   created_at: string;
 }
 

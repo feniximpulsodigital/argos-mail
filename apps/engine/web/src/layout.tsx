@@ -33,7 +33,13 @@ type NavPath =
   | '/workspaces'
   | '/members'
   | '/plano'
-  | '/me';
+  | '/me'
+  | '/domains'
+  | '/senders'
+  | '/templates'
+  | '/transactional'
+  | '/messages'
+  | '/sending-health';
 
 interface NavItem {
   to: NavPath;
@@ -51,6 +57,17 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/lists', key: 'nav.lists', permission: 'lists.read' },
       { to: '/imports', key: 'nav.imports', permission: 'contacts.write' },
       { to: '/fields', key: 'nav.fields', permission: 'contacts.read' },
+    ],
+  },
+  {
+    group: 'nav.groupSending',
+    items: [
+      { to: '/templates', key: 'nav.templates', permission: 'templates.read' },
+      { to: '/transactional', key: 'nav.transactional', permission: 'transactional.read' },
+      { to: '/messages', key: 'nav.messages', permission: 'analytics.read' },
+      { to: '/sending-health', key: 'nav.sendingHealth', permission: 'analytics.read' },
+      { to: '/domains', key: 'nav.domains', permission: 'settings.read' },
+      { to: '/senders', key: 'nav.senders', permission: 'settings.read' },
     ],
   },
   {

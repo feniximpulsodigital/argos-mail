@@ -1,3 +1,5 @@
+import { sendingMessages } from './messages-sending.ts';
+
 export const messages = {
   'pt-BR': {
     translation: {
@@ -32,6 +34,13 @@ export const messages = {
         plan: 'Plano e uso',
         me: 'Minha conta',
         logout: 'Sair',
+        groupSending: 'Envio',
+        domains: 'Domínios',
+        senders: 'Remetentes',
+        templates: 'Templates',
+        transactional: 'Transacional',
+        messages: 'Mensagens',
+        sendingHealth: 'Saúde do envio',
       },
       activate: {
         title: 'Ative sua conta',
@@ -446,6 +455,7 @@ export const messages = {
         dataExport: 'Exportar todos os dados da conta',
         dataExportHint: 'Arquivo JSON com contatos, listas, inscrições e consentimentos (LGPD).',
       },
+      ...sendingMessages,
     },
   },
 } as const;

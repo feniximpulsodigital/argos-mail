@@ -122,9 +122,10 @@ test('cliente em cortesia ganha um silo e o owner entra no console', async ({ pa
     await expect(page.getByText('2 novos · 0 atualizados · 0 ignorados')).toBeVisible();
   });
 
-  await test.step('gera uma chave de API e lista os contatos com ela', async () => {
+  const secret = await test.step('gera uma chave de API e lista os contatos com ela', async () => {
     await page.getByRole('link', { name: 'Chaves de API' }).click();
     await page.getByLabel(/^Nome/).fill('Integração E2E');
+    await page.getByLabel('Transacionais — Editar').check();
     await page.getByRole('button', { name: 'Gerar chave' }).click();
     const secret = (await page.locator('code').filter({ hasText: /^am_/ }).first().textContent())?.trim() ?? '';
     expect(secret).toMatch(/^am_/);
@@ -136,6 +137,69 @@ test('cliente em cortesia ganha um silo e o owner entra no console', async ({ pa
     expect(body.data.map((c) => c.email).sort()).toEqual(
       [contactEmail, `bruno.${slug}@contato-e2e.test`, `carla.${slug}@contato-e2e.test`].sort(),
     );
+    return secret;
+  });
+
+  const sendingDomain = `${slug}.envio-e2e.com.br`;
+
+  await test.step('verifica um domínio de envio (SES fake do master)', async () => {
+    await page.getByRole('link', { name: 'Domínios', exact: true }).click();
+    await page.getByLabel('Domínio', { exact: true }).fill(sendingDomain);
+    await page.getByRole('button', { name: 'Começar' }).click();
+    await expect(page.getByText(`_domainkey.${sendingDomain}`).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Verificar agora' }).click();
+    await expect(page.getByText('Verificado', { exact: true }).first()).toBeVisible();
+  });
+
+  await test.step('cadastra um remetente no domínio verificado', async () => {
+    await page.getByRole('link', { name: 'Remetentes', exact: true }).click();
+    await page.getByLabel('Endereço', { exact: true }).fill('pedidos');
+    await page.getByLabel('Nome de exibição').fill('Loja E2E');
+    await page.getByRole('button', { name: 'Criar', exact: true }).click();
+    await expect(page.getByText(`pedidos@${sendingDomain}`)).toBeVisible();
+  });
+
+  await test.step('cria um template transacional com prévia', async () => {
+    await page.getByRole('link', { name: 'Templates', exact: true }).click();
+    await page.getByRole('button', { name: 'Novo template' }).click();
+    await page.getByLabel('Nome', { exact: true }).fill('Pedido confirmado');
+    await page.getByLabel('Categoria').selectOption('transactional');
+    await page.getByLabel('Assunto', { exact: true }).fill('Pedido {{ data.pedido }} confirmado');
+    await expect(page.frameLocator('iframe[title="Prévia"]').getByText('Olá, Maria!')).toBeVisible();
+    await page.getByRole('button', { name: 'Salvar nova versão' }).click();
+    await expect(page.getByRole('heading', { name: 'Pedido confirmado' })).toBeVisible();
+  });
+
+  await test.step('cria a notificação transacional e envia pela API', async () => {
+    await page.getByRole('link', { name: 'Transacional', exact: true }).click();
+    await page.getByRole('button', { name: 'Nova notificação' }).click();
+    await page.getByLabel(/^Chave/).fill('pedido-confirmado');
+    await page.getByLabel('Nome', { exact: true }).fill('Pedido confirmado');
+    await page.getByRole('button', { name: 'Criar', exact: true }).click();
+    await expect(page.getByText('pedido-confirmado', { exact: true })).toBeVisible();
+
+    const send = () =>
+      page.request.post(`${siloUrl}/v1/transactional/send`, {
+        headers: { authorization: `Bearer ${secret}` },
+        data: {
+          notification: 'pedido-confirmado',
+          contact: { email: contactEmail },
+          data: { pedido: '1234' },
+          external_id: `pedido-1234-${slug}`,
+        },
+      });
+    const first = await send();
+    expect(first.status()).toBe(202);
+    const again = await send();
+    expect(again.status()).toBe(200);
+    expect(((await again.json()) as { duplicate: boolean }).duplicate).toBe(true);
+
+    const email = await waitForEmail(contactEmail, { subject: 'Pedido 1234 confirmado' });
+    expect(email.HTML).toContain('Olá, Ana!');
+
+    await page.getByRole('link', { name: 'Mensagens', exact: true }).click();
+    await page.getByRole('link', { name: contactEmail }).click();
+    await expect(page.getByTestId('message-events').getByText('Aceito pelo provedor')).toBeVisible();
   });
 
   await test.step('o suporte do master entra no console com motivo e fica no registro do cliente', async () => {

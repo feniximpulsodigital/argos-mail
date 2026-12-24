@@ -12,6 +12,12 @@ import { ImportsPage } from './pages/imports.tsx';
 import { ListDetailPage, ListsPage } from './pages/lists.tsx';
 import { MePage } from './pages/me.tsx';
 import { MembersPage } from './pages/members.tsx';
+import { DomainsPage } from './pages/domains.tsx';
+import { MessageDetailPage, MessagesPage } from './pages/messages.tsx';
+import { SendersPage } from './pages/senders.tsx';
+import { SendingHealthPage } from './pages/sending-health.tsx';
+import { TemplateEditorPage, TemplatesPage } from './pages/templates.tsx';
+import { TransactionalPage } from './pages/transactional.tsx';
 import { WorkspacesPage } from './pages/workspaces.tsx';
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Outlet });
@@ -51,6 +57,30 @@ const workspacesRoute = createRoute({ getParentRoute: () => appRoute, path: '/wo
 const membersRoute = createRoute({ getParentRoute: () => appRoute, path: '/members', component: MembersPage });
 const planRoute = createRoute({ getParentRoute: () => appRoute, path: '/plano', component: PlanPage });
 const meRoute = createRoute({ getParentRoute: () => appRoute, path: '/me', component: MePage });
+const domainsRoute = createRoute({ getParentRoute: () => appRoute, path: '/domains', component: DomainsPage });
+const sendersRoute = createRoute({ getParentRoute: () => appRoute, path: '/senders', component: SendersPage });
+const templatesRoute = createRoute({ getParentRoute: () => appRoute, path: '/templates', component: TemplatesPage });
+const templateRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/templates/$templateId',
+  component: TemplateEditorPage,
+});
+const transactionalRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/transactional',
+  component: TransactionalPage,
+});
+const messagesRoute = createRoute({ getParentRoute: () => appRoute, path: '/messages', component: MessagesPage });
+const messageRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/messages/$messageId',
+  component: MessageDetailPage,
+});
+const sendingHealthRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/sending-health',
+  component: SendingHealthPage,
+});
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -70,6 +100,14 @@ const routeTree = rootRoute.addChildren([
     membersRoute,
     planRoute,
     meRoute,
+    domainsRoute,
+    sendersRoute,
+    templatesRoute,
+    templateRoute,
+    transactionalRoute,
+    messagesRoute,
+    messageRoute,
+    sendingHealthRoute,
   ]),
 ]);
 

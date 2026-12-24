@@ -78,16 +78,32 @@ os registros por até 72 horas.
   - `complaint.complainedRecipients` → supressão;
   - `reject.reason` (`Bad content`).
 
+## Tópico SNS por cliente
+
+- Só tópico **Standard** (o SES não publica em FIFO).
+- O tópico precisa de política permitindo `sns:Publish` ao principal de serviço `ses.amazonaws.com`, com as
+  condições `AWS:SourceAccount` = conta da plataforma e `AWS:SourceArn` =
+  `arn:aws:ses:<região>:<conta>:configuration-set/<nome>` (o master grava a política com `SetTopicAttributes`
+  logo depois do `CreateTopic`). Sem ela, o destino de eventos do configuration set não entrega nada.
+- Assinatura HTTPS para `https://<slug>.argosmail.com.br/webhooks/ses-events`; o engine confirma pela
+  `SubscribeURL` depois de validar a assinatura (ver acima) e aceita só os ARNs de `SNS_TOPIC_ARNS`.
+
 ## IAM do silo
 
-Duas declarações: `ses:SendEmail`/`ses:SendRawEmail` com `Resource` = ARNs das identidades do cliente
-(`arn:aws:ses:<região>:<conta>:identity/<domínio>`) e do config set
-(`arn:aws:ses:<região>:<conta>:configuration-set/<nome>`), e condição `ses:TenantName` = tenant do cliente.
+Um usuário IAM por silo (`argos-<slug>`), política inline `argos-silo-sending`:
 
-**A confirmar numa conta de teste:** a documentação de autorização indica a chave de condição
-`ses:TenantName` e o tipo de recurso `tenant`, mas não foi possível ler a linha do `SendEmail` na referência
-de serviço. Até lá, a garantia contra "domínio de outro cliente" vem do tenant do SES (associação) e da
-validação no engine; a política acima é a terceira camada.
+- `Allow` `ses:SendEmail` e `ses:SendRawEmail` com `Resource` = configuration set do cliente
+  (`arn:aws:ses:<região>:<conta>:configuration-set/argos-<slug>`), as identidades dos domínios do cliente
+  (`…:identity/<domínio>`) e `…:tenant/*`;
+- sem domínio nenhum, a política vira um `Deny` (o silo não consegue enviar);
+- a política é regravada a cada domínio criado ou removido, e as chaves de acesso são trocadas no
+  reprovisionamento (a anterior é apagada).
+
+**A confirmar numa conta de teste:** a chave de condição `ses:TenantName` não aparece na referência de
+serviço que conseguimos ler; por isso o recurso `tenant` usa curinga. A garantia contra "domínio de outro
+cliente" vem, nesta ordem: (1) do engine, que só envia com "De" em domínio verificado da própria conta;
+(2) do SES, que recusa o envio quando a identidade ou o configuration set não estão associados ao tenant
+informado; (3) desta política, que só lista as identidades do cliente.
 
 ## Fontes
 

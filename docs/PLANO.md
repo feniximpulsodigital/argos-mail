@@ -340,13 +340,44 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] Teste: o engine recusa envio com "De" de domínio não verificado ou de outro cliente; teste de
+- [x] Teste: o engine recusa envio com "De" de domínio não verificado ou de outro cliente; teste de
       integração (em conta AWS de teste, se autorizado) mostra o SES recusando o mesmo caso.
-- [ ] Duas chamadas simultâneas com o mesmo `external_id` geram um envio e o mesmo id de mensagem.
-- [ ] Transacional não espera campanha grande (teste de fila com prioridade).
-- [ ] Liquid com erro não envia e mostra o erro na prévia.
-- [ ] Hard bounce simulado suprime o contato.
-- [ ] Mensagem SNS com assinatura inválida é rejeitada.
+      _(parte do engine e do registro global feita; a parte na conta AWS de teste depende de autorização.)_
+- [x] Duas chamadas simultâneas com o mesmo `external_id` geram um envio e o mesmo id de mensagem.
+- [x] Transacional não espera campanha grande (teste de fila com prioridade).
+- [x] Liquid com erro não envia e mostra o erro na prévia.
+- [x] Hard bounce simulado suprime o contato.
+- [x] Mensagem SNS com assinatura inválida é rejeitada.
+
+### Resultado da Fase 5 (2026-12-24)
+
+- **Verificação:** `pnpm verify` verde; `pnpm e2e` verde. O fluxo do console agora também verifica um
+  domínio (SES fake do master), cadastra remetente, cria template transacional com prévia, cria a notificação
+  e envia por `POST /v1/transactional/send` (202; a repetição com o mesmo `external_id` devolve 200 e
+  `duplicate: true`); o email chega ao Mailpit e o evento aparece na linha do tempo da mensagem.
+- **Testes novos:** `sending.int.test.ts` (12, PostgreSQL real) cobre os critérios acima, com anexo inline,
+  cc/bcc, rastreamento (pixel e clique), 403 por permissão, confirmação da assinatura SNS, assinatura inválida
+  e tópico de outro cliente; `sending.test.ts` (prioridade, troca de taxa, circuit breaker, aquecimento, DNS,
+  rastreamento); no master, 4 testes de integração do registro global de domínios, do relay de emails de
+  sistema e da pausa do envio.
+- **Master:** por cliente, tenant SES + configuration set + tópico SNS (com política para o SES) + usuário IAM
+  restrito, criados no provisionamento e removidos no desprovisionamento; `SES_MODE=fake` (padrão) não chama
+  a AWS. Registro global de domínios (`/internal/sending-domains`: 409 se já é de outro cliente), pausa e
+  retomada do envio pelo suporte com motivo, painel de envio no cliente. Emails de sistema dos silos em
+  produção saem pelo master (`/internal/system-emails`, com limite por silo).
+- **Engine:** assistente de domínio (NS/MX/SPF/DMARC atuais, provedor identificado, instruções por provedor,
+  "enviar para meu técnico", verificação a cada 5 min com aviso por email); remetentes; templates em blocos
+  (editor com arrastar e soltar) ou MJML, Liquid com escape e erro com parte e linha, versões, prévia
+  computador/celular, envio de teste; notificações transacionais; filas separadas com prioridade, limite pela
+  taxa da conta, circuit breaker e aquecimento por idade do domínio; eventos do SES (entrega, bounce
+  permanente/temporário, reclamação, rejeição, atraso) com supressão; histórico de mensagens e "Saúde do
+  envio".
+- **Decidido por padrão (revisável pelo dono):**
+  - `track_without_consent = true`: quem ainda não registrou escolha é rastreado (a escolha registrada sempre
+    vale). Rever com o jurídico (LGPD);
+  - política IAM com `tenant/*` até confirmar a chave `ses:TenantName` numa conta de teste;
+  - região `sa-east-1`; o master recebe as credenciais da AWS por variável de ambiente (`SES_MODE=aws`,
+    `AWS_ACCOUNT_ID`).
 
 ## Fase 6 — Engine: campanhas
 

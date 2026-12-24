@@ -45,6 +45,8 @@ const env = {
   COOKIE_SECURE: 'false',
   WEB_ROOT: path.join(masterDir, 'dist', 'web'),
   SMTP_URL: 'smtp://localhost:1025',
+  // Os silos (containers) enviam pelo Mailpit do host: SES fake, nada sai de verdade.
+  SILO_SMTP_URL: 'smtp://host.docker.internal:1025',
   SILO_BASE_DOMAIN: 'localhost',
   SILO_PUBLIC_SCHEME: 'http',
   ENGINE_IMAGE: 'argos-engine:dev',
