@@ -410,3 +410,128 @@ describe('suporte, comunicados e resumo de cobrança para o console', () => {
     expect(response.json()).toMatchObject({ billing_mode: 'courtesy', cycle_value_cents: 0, payments: [] });
   });
 });
+
+describe('domínios de envio (engine → master) e pausa do envio', () => {
+  let tenantA: string;
+  let secretA: string;
+  let tenantB: string;
+  let secretB: string;
+
+  beforeAll(async () => {
+    tenantA = await createCourtesy('remetente-a');
+    secretA = h.orchestrator.specs.get('t-remetente-a')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+    tenantB = await createCourtesy('remetente-b');
+    secretB = h.orchestrator.specs.get('t-remetente-b')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+  });
+
+  async function internal(secret: string, path: string, body: Record<string, unknown>) {
+    const payload = JSON.stringify(body);
+    const headers = signRequest(secret, { method: 'POST', pathWithQuery: path, body: payload }, { now: h.clock.now() });
+    return h.app.inject({
+      method: 'POST',
+      url: path,
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload,
+    });
+  }
+
+  it('em modo fake o silo não recebe credencial do SES e envia pelo SMTP de dev', () => {
+    const env = h.orchestrator.specs.get('t-remetente-a')?.engineEnv ?? {};
+    expect(env['SES_ACCESS_KEY_ID']).toBeUndefined();
+    expect(h.aws.calls).toContain('ensure:remetente-a');
+  });
+
+  it('cria a identidade com DKIM e MAIL FROM; outro cliente recebe 409; o status vem do SES', async () => {
+    const created = await internal(secretA, '/internal/sending-domains', {
+      tenant_id: tenantA,
+      domain: 'Loja-A.com.br',
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const body = created.json<{ domain: string; mail_from_domain: string; records: { purpose: string }[] }>();
+    expect(body.domain).toBe('loja-a.com.br');
+    expect(body.mail_from_domain).toBe('envio.loja-a.com.br');
+    expect(body.records.map((r) => r.purpose)).toEqual([
+      'dkim',
+      'dkim',
+      'dkim',
+      'mail_from_mx',
+      'mail_from_spf',
+      'dmarc',
+    ]);
+
+    // Idempotente para o mesmo cliente.
+    const again = await internal(secretA, '/internal/sending-domains', { tenant_id: tenantA, domain: 'loja-a.com.br' });
+    expect(again.json()).toEqual(created.json());
+
+    const stolen = await internal(secretB, '/internal/sending-domains', {
+      tenant_id: tenantB,
+      domain: 'loja-a.com.br',
+    });
+    expect(stolen.statusCode).toBe(409);
+    // Assinatura de um silo não vale para o tenant de outro.
+    const forged = await internal(secretB, '/internal/sending-domains', { tenant_id: tenantA, domain: 'x-b.com.br' });
+    expect(forged.statusCode).toBe(401);
+
+    h.aws.pendingDomains.add('loja-a.com.br');
+    const pending = await internal(secretA, '/internal/sending-domain-checks', {
+      tenant_id: tenantA,
+      domain: 'loja-a.com.br',
+    });
+    expect(pending.json()).toMatchObject({ verified_for_sending: false, dkim_status: 'pending' });
+    h.aws.pendingDomains.delete('loja-a.com.br');
+    const verified = await internal(secretA, '/internal/sending-domain-checks', {
+      tenant_id: tenantA,
+      domain: 'loja-a.com.br',
+    });
+    expect(verified.json()).toMatchObject({ verified_for_sending: true, dkim_status: 'success' });
+    const notMine = await internal(secretB, '/internal/sending-domain-checks', {
+      tenant_id: tenantB,
+      domain: 'loja-a.com.br',
+    });
+    expect(notMine.statusCode).toBe(404);
+
+    const overview = (await owner.request('GET', `/api/tenants/${tenantA}/sending`)).json<{
+      domains: { domain: string; verifiedAt: string | null }[];
+    }>();
+    expect(overview.domains).toEqual([expect.objectContaining({ domain: 'loja-a.com.br' })]);
+    expect(overview.domains[0]?.verifiedAt).not.toBeNull();
+
+    // Remover libera o domínio para outro cliente.
+    const removed = await internal(secretA, '/internal/sending-domain-removals', {
+      tenant_id: tenantA,
+      domain: 'loja-a.com.br',
+    });
+    expect(removed.statusCode).toBe(200);
+    const taken = await internal(secretB, '/internal/sending-domains', { tenant_id: tenantB, domain: 'loja-a.com.br' });
+    expect(taken.statusCode).toBe(200);
+  });
+
+  it('pausa e retoma o envio com motivo; financeiro não pode', async () => {
+    const finance = await loginAs(h, { email: 'financeiro-envio@argos.test', role: 'financeiro' });
+    const denied = await finance.request('POST', `/api/tenants/${tenantA}/sending-pause`, {
+      reason: 'Taxa de reclamação alta',
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const paused = await owner.request('POST', `/api/tenants/${tenantA}/sending-pause`, {
+      reason: 'Taxa de reclamação alta',
+    });
+    expect(paused.statusCode, paused.body).toBe(200);
+    expect(paused.json()).toMatchObject({ paused: true, pauseReason: 'Taxa de reclamação alta' });
+    expect(h.aws.pausedSlugs.has('remetente-a')).toBe(true);
+
+    const resumed = await owner.request('POST', `/api/tenants/${tenantA}/sending-resume`, {
+      reason: 'Lista limpa pelo cliente',
+    });
+    expect(resumed.json()).toMatchObject({ paused: false, pauseReason: null });
+    expect(h.aws.pausedSlugs.has('remetente-a')).toBe(false);
+
+    const events = await h.pool.query("SELECT reason FROM tenant_events WHERE kind = 'sending' AND tenant_id = $1", [
+      tenantA,
+    ]);
+    expect(events.rows.map((r: { reason: string }) => r.reason).sort()).toEqual([
+      'Lista limpa pelo cliente',
+      'Taxa de reclamação alta',
+    ]);
+  });
+});

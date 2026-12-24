@@ -291,7 +291,14 @@ export const tenantEvents = pgTable(
       .references(() => tenants.id),
     kind: text()
       .$type<
-        'status_change' | 'billing_mode_change' | 'note' | 'provisioning' | 'plan_change' | 'billing' | 'support'
+        | 'status_change'
+        | 'billing_mode_change'
+        | 'note'
+        | 'provisioning'
+        | 'plan_change'
+        | 'billing'
+        | 'support'
+        | 'sending'
       >()
       .notNull(),
     fromStatus: tenantStatus(),
@@ -331,6 +338,15 @@ export const silos = pgTable('silos', {
   engineSuspended: boolean().notNull().default(false),
   /** Engine parado por economia depois de N dias suspenso (seção 4.4). */
   engineStoppedAt: timestamp({ withTimezone: true }),
+  /** Recursos do SES (passo aws_resources). A chave IAM do silo fica cifrada (JSON). */
+  sesRegion: text(),
+  sesTenantName: text(),
+  sesConfigurationSet: text(),
+  snsTopicArn: text(),
+  sesCredentialsEnc: text(),
+  /** Envio pausado pela plataforma (reputação, abuso): o configuration set fica com envio desligado. */
+  sendingPausedAt: timestamp({ withTimezone: true }),
+  sendingPauseReason: text(),
   createdAt: createdAt(),
 });
 
@@ -679,4 +695,26 @@ export const announcements = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('announcements_period_idx').on(t.startsAt, t.endsAt)],
+);
+
+/**
+ * Registro global de domínios de envio (seção 3.8): um domínio pertence a um só cliente. A identidade
+ * no SES é da plataforma; o engine guarda o seu próprio cadastro e consulta o status por aqui.
+ */
+export const sendingDomains = pgTable(
+  'sending_domains',
+  {
+    id: uuid().primaryKey(),
+    domain: text().notNull(),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    mailFromDomain: text().notNull(),
+    dkimStatus: text().notNull().default('pending'),
+    mailFromStatus: text().notNull().default('pending'),
+    verifiedAt: timestamp({ withTimezone: true }),
+    lastCheckedAt: timestamp({ withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('sending_domains_domain_idx').on(t.domain), index('sending_domains_tenant_idx').on(t.tenantId)],
 );

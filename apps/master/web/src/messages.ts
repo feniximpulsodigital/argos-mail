@@ -156,6 +156,25 @@ export const messages = {
         noEnd: 'ser removido',
         severity: { info: 'Informativo', warning: 'Atenção', critical: 'Crítico' },
       },
+      sending: {
+        title: 'Envio',
+        state: 'Situação',
+        active: 'Enviando',
+        paused: 'Pausado pela plataforma',
+        pausedSince: 'desde {{time}}: {{reason}}',
+        sesTenant: 'Tenant no SES',
+        volume: 'Volume (30 dias)',
+        volumeValue_one: '{{count}} email',
+        volumeValue_other: '{{count}} emails',
+        reputation: 'Reputação (30 dias)',
+        reputationValue: 'Bounces {{bounces}} · Reclamações {{complaints}}',
+        domains: 'Domínios de envio',
+        noDomains: 'Nenhum domínio cadastrado.',
+        verified: 'Verificado',
+        pending: 'Aguardando DNS',
+        pause: 'Pausar o envio',
+        resume: 'Retomar o envio',
+      },
       tenantDetail: {
         supportEnter: 'Entrar no console como suporte',
         supportHint:
@@ -197,6 +216,7 @@ export const messages = {
         plan_change: 'Troca de plano',
         billing: 'Cobrança',
         support: 'Acesso do suporte',
+        sending: 'Envio',
       },
       runStatus: { pending: 'Na fila', running: 'Em andamento', succeeded: 'Concluído', failed: 'Falhou' },
       steps: {

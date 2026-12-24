@@ -26,7 +26,7 @@ import type { AlertsService } from '../monitoring/alerts.ts';
 import { projectNameFor, type Orchestrator, type SiloSpec } from '../orchestrator/types.ts';
 import type { ServersService } from '../servers/service.ts';
 import type { TenantsService } from '../tenants/service.ts';
-import type { AwsProvisioner } from './aws.ts';
+import type { AwsProvisioner, SiloCredentials } from './aws.ts';
 import { PROVISION_STEPS, type ProvisionStep } from './steps.ts';
 
 export type RunRow = typeof provisioningRuns.$inferSelect;
@@ -331,7 +331,22 @@ export class ProvisioningService {
         SILO_ENCRYPTION_KEY: secretBox.decrypt(silo.encryptionKeyEnc),
         COOKIE_SECURE: String(config.publicScheme === 'https'),
         ...(config.siloSmtpUrl ? { SMTP_URL: config.siloSmtpUrl } : {}),
+        ...this.#sesEnv(silo),
       },
+    };
+  }
+
+  /** Sem credencial (modo fake) o engine envia pelo SMTP de dev (Mailpit). */
+  #sesEnv(silo: SiloRow): Record<string, string> {
+    if (!silo.sesCredentialsEnc || !silo.sesRegion || !silo.sesTenantName || !silo.sesConfigurationSet) return {};
+    const credentials = JSON.parse(this.#deps.secretBox.decrypt(silo.sesCredentialsEnc)) as SiloCredentials;
+    return {
+      SES_REGION: silo.sesRegion,
+      SES_TENANT_NAME: silo.sesTenantName,
+      SES_CONFIGURATION_SET: silo.sesConfigurationSet,
+      SES_ACCESS_KEY_ID: credentials.accessKeyId,
+      SES_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+      ...(silo.snsTopicArn ? { SNS_TOPIC_ARNS: silo.snsTopicArn } : {}),
     };
   }
 
@@ -380,7 +395,22 @@ export class ProvisioningService {
     },
 
     aws_resources: async ({ tenant }) => {
-      const resources = await this.#deps.aws.ensureTenantResources(tenant.slug);
+      const silo = await this.#silo(tenant.id);
+      const resources = await this.#deps.aws.ensureTenantResources(tenant.slug, {
+        needsCredentials: !this.#deps.aws.fake && silo.sesCredentialsEnc === null,
+      });
+      await this.#deps.db
+        .update(silos)
+        .set({
+          sesRegion: resources.region,
+          sesTenantName: resources.sesTenantName,
+          sesConfigurationSet: resources.configurationSetName,
+          snsTopicArn: resources.snsTopicArn,
+          ...(resources.credentials
+            ? { sesCredentialsEnc: this.#deps.secretBox.encrypt(JSON.stringify(resources.credentials)) }
+            : {}),
+        })
+        .where(eq(silos.tenantId, tenant.id));
       return {
         fake: this.#deps.aws.fake,
         ses_tenant_name: resources.sesTenantName,

@@ -19,6 +19,7 @@ import { registerTenantRoutes } from './tenants/routes.ts';
 import { registerUserRoutes } from './users/routes.ts';
 import { registerAnnouncementRoutes } from './announcements/routes.ts';
 import { registerSupportRoutes } from './support/routes.ts';
+import { registerSendingRoutes } from './sending/routes.ts';
 
 export interface MasterAppOptions {
   version: string;
@@ -62,6 +63,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
   });
   registerUserRoutes(app, services.users);
   registerSupportRoutes(app, services.support);
+  registerSendingRoutes(app, services.sending);
   registerAnnouncementRoutes(app, services.announcements);
   registerPlanRoutes(app, services.plans);
   registerTenantRoutes(app, services.tenants);
@@ -92,6 +94,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     alerts: services.alerts,
     clock: options.clock,
     billing: services.billing,
+    sending: services.sending,
   });
 
   return app;

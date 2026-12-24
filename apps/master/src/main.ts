@@ -10,7 +10,7 @@ import { startJobs } from './jobs/boss.ts';
 import { SmtpMailer } from './mail/mailer.ts';
 import { DockerLocalOrchestrator } from './orchestrator/docker-local.ts';
 import { EasypanelOrchestrator } from './orchestrator/easypanel.ts';
-import { FakeAwsProvisioner } from './provisioning/aws.ts';
+import { AwsSesProvisioner, FakeAwsProvisioner } from './provisioning/aws.ts';
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'master' });
@@ -37,8 +37,10 @@ const services = createServices({
           token: services.servers.decryptToken(server),
           backupStorageProviderId: server.backupStorageProviderId,
         }),
-  // Recursos AWS reais (SES/SNS/IAM) entram na Fase 5.
-  aws: new FakeAwsProvisioner(),
+  aws:
+    config.SES_MODE === 'aws' && config.AWS_ACCOUNT_ID
+      ? new AwsSesProvisioner({ region: config.AWS_REGION, accountId: config.AWS_ACCOUNT_ID })
+      : new FakeAwsProvisioner(),
   mailer: new SmtpMailer(config.SMTP_URL, config.MAIL_FROM),
   provisioning: {
     siloBaseDomain: config.SILO_BASE_DOMAIN,

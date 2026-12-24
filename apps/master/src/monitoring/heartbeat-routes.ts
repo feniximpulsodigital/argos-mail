@@ -9,6 +9,7 @@ import {
   type BillingSummary,
   heartbeatBodySchema,
   masterInternalRoutes,
+  sendingDomainBodySchema,
   usageReportBodySchema,
   verifyRequest,
   type NonceStore,
@@ -21,6 +22,7 @@ import type { Database } from '../db/client.ts';
 import { silos, usageDaily } from '../db/schema.ts';
 import type { BillingService } from '../billing/service.ts';
 import type { AlertsService } from './alerts.ts';
+import type { SendingService } from '../sending/service.ts';
 
 const OPEN_PAYMENT = new Set(['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS']);
 
@@ -38,6 +40,8 @@ export interface HeartbeatDeps {
   clock: Clock;
   /** Resumo de cobrança para a página de plano do console; ausente nos testes sem cobrança. */
   billing?: Pick<BillingService, 'overview'>;
+  /** Domínios de envio (Fase 5); ausente nos testes que não usam. */
+  sending?: SendingService;
 }
 
 export async function registerInternalRoutes(app: FastifyInstance, deps: HeartbeatDeps): Promise<void> {
@@ -140,6 +144,26 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Heartbe
             pdf_url: i.pdfUrl,
           })),
         };
+      });
+    }
+    // Domínios de envio: o master tem as credenciais da AWS e o registro global de domínios.
+    const sending = deps.sending;
+    if (sending) {
+      scope.post(masterInternalRoutes.createSendingDomain.path, async (request) => {
+        const silo = await verifiedSilo(request, 'domínio de envio');
+        const { domain } = sendingDomainBodySchema.parse(request.body);
+        return sending.createDomain(silo.tenantId, domain);
+      });
+      scope.post(masterInternalRoutes.sendingDomainStatus.path, async (request) => {
+        const silo = await verifiedSilo(request, 'status de domínio');
+        const { domain } = sendingDomainBodySchema.parse(request.body);
+        return sending.domainStatus(silo.tenantId, domain);
+      });
+      scope.post(masterInternalRoutes.removeSendingDomain.path, async (request) => {
+        const silo = await verifiedSilo(request, 'remoção de domínio');
+        const { domain } = sendingDomainBodySchema.parse(request.body);
+        await sending.removeDomain(silo.tenantId, domain);
+        return { ok: true as const };
       });
     }
     done();

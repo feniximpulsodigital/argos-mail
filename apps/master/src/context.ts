@@ -26,6 +26,7 @@ import { AlertsService } from './monitoring/alerts.ts';
 import { Monitor } from './monitoring/monitor.ts';
 import { PlansService } from './plans/service.ts';
 import type { AwsProvisioner } from './provisioning/aws.ts';
+import { SendingService } from './sending/service.ts';
 import { ProvisioningService, type ProvisioningConfig } from './provisioning/service.ts';
 import { ServersService, type OrchestratorFactory } from './servers/service.ts';
 import { SiloControl } from './silos/control.ts';
@@ -82,6 +83,7 @@ export interface Services {
   checkout: CheckoutService;
   support: SupportService;
   announcements: AnnouncementsService;
+  sending: SendingService;
 }
 
 export function createServices(deps: ServiceDeps): Services {
@@ -186,6 +188,7 @@ export function createServices(deps: ServiceDeps): Services {
     finance,
     checkout,
     support: new SupportService(db, silos),
+    sending: new SendingService({ db, clock, aws: deps.aws }),
     announcements: new AnnouncementsService({
       db,
       clock,

@@ -15,6 +15,7 @@ import {
 } from '../components.tsx';
 import { formatBRL, formatDateTime, formatDocument } from '../format.ts';
 import { TenantBilling } from './tenant-billing.tsx';
+import { TenantSending } from './tenant-sending.tsx';
 
 function BillingSummary({ tenant }: { tenant: TenantDetail }) {
   const { t } = useTranslation();
@@ -286,6 +287,8 @@ export function TenantDetailPage() {
             </div>
           )}
         </Section>
+
+        {data.silo && <TenantSending tenantId={data.id} />}
 
         <Section
           title={t('tenantDetail.provisioning')}

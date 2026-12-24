@@ -43,6 +43,13 @@
       "when": 1798148715619,
       "tag": "0005_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798152211030,
+      "tag": "0006_sending_domains",
+      "breakpoints": true
     }
   ]
 }

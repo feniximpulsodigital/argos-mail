@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   'billing.write': ['owner', 'financeiro'],
   'finance.read': ['owner', 'financeiro'],
   'settings.write': ['owner'],
+  'sending.manage': ['owner', 'suporte'],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

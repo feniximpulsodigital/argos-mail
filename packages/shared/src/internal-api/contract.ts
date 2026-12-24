@@ -273,6 +273,49 @@ export const engineInternalRoutes = {
   },
 } as const;
 
+// ---------------------------------------------------------------------------------------------
+// Domínios de envio (engine → master): o master tem as credenciais da AWS e o registro global
+
+/** Nome de domínio em minúsculas (sem esquema, porta ou caminho). */
+export const domainNameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(253)
+  .regex(/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Domínio inválido.');
+
+export const sendingDomainBodySchema = z.object({ tenant_id: z.uuid(), domain: domainNameSchema });
+export type SendingDomainBody = z.infer<typeof sendingDomainBodySchema>;
+
+export const dnsRecordSchema = z.object({
+  /** O que o registro faz, para o assistente explicar em linguagem simples. */
+  purpose: z.enum(['dkim', 'mail_from_mx', 'mail_from_spf', 'dmarc']),
+  type: z.enum(['CNAME', 'MX', 'TXT']),
+  name: z.string(),
+  value: z.string(),
+  priority: z.int().optional(),
+});
+export type DnsRecord = z.infer<typeof dnsRecordSchema>;
+
+export const identityStatusSchema = z.enum(['pending', 'success', 'failed', 'temporary_failure', 'not_started']);
+export type IdentityStatus = z.infer<typeof identityStatusSchema>;
+
+export const sendingDomainResponseSchema = z.object({
+  domain: z.string(),
+  mail_from_domain: z.string(),
+  region: z.string(),
+  records: z.array(dnsRecordSchema),
+});
+export type SendingDomainResponse = z.infer<typeof sendingDomainResponseSchema>;
+
+export const sendingDomainStatusSchema = z.object({
+  domain: z.string(),
+  verified_for_sending: z.boolean(),
+  dkim_status: identityStatusSchema,
+  mail_from_status: identityStatusSchema,
+});
+export type SendingDomainStatus = z.infer<typeof sendingDomainStatusSchema>;
+
 /**
  * Rotas do master chamadas pelos engines. Assinadas com o segredo do silo; o master acha o segredo
  * pelo `tenant_id` do corpo antes de conferir a assinatura.
@@ -290,5 +333,24 @@ export const masterInternalRoutes = {
     path: '/internal/billing-summaries',
     body: billingSummaryBodySchema,
     response: billingSummaryResponseSchema,
+  },
+  /** Reserva o domínio no registro global e cria a identidade no SES (409 se for de outro cliente). */
+  createSendingDomain: {
+    method: 'POST',
+    path: '/internal/sending-domains',
+    body: sendingDomainBodySchema,
+    response: sendingDomainResponseSchema,
+  },
+  sendingDomainStatus: {
+    method: 'POST',
+    path: '/internal/sending-domain-checks',
+    body: sendingDomainBodySchema,
+    response: sendingDomainStatusSchema,
+  },
+  removeSendingDomain: {
+    method: 'POST',
+    path: '/internal/sending-domain-removals',
+    body: sendingDomainBodySchema,
+    response: emptyResponse,
   },
 } as const;

@@ -61,8 +61,22 @@ const envSchema = z
     ASAAS_BASE_URL: z.url().optional(),
     ASAAS_WEBHOOK_EMAIL: z.email().default('financeiro@argosmail.com.br'),
     ASAAS_USER_AGENT: z.string().min(1).default('ArgosMail/1.0'),
+    /**
+     * Envio (Fase 5): `fake` não chama a AWS e os silos enviam pelo SMTP de dev (Mailpit); `aws` cria
+     * os recursos reais (SES/SNS/IAM). As credenciais do master vêm da cadeia padrão do SDK
+     * (AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY ou papel da máquina).
+     */
+    SES_MODE: z.enum(['fake', 'aws']).default('fake'),
+    AWS_REGION: z.string().min(1).default('sa-east-1'),
+    AWS_ACCOUNT_ID: z
+      .string()
+      .regex(/^\d{12}$/)
+      .optional(),
   })
   .superRefine((env, ctx) => {
+    if (env.SES_MODE === 'aws' && !env.AWS_ACCOUNT_ID) {
+      ctx.addIssue({ code: 'custom', path: ['AWS_ACCOUNT_ID'], message: 'obrigatório com SES_MODE=aws' });
+    }
     if (env.NODE_ENV !== 'production') return;
     if (!env.TURNSTILE_SECRET_KEY) {
       ctx.addIssue({ code: 'custom', path: ['TURNSTILE_SECRET_KEY'], message: 'obrigatório em produção' });
