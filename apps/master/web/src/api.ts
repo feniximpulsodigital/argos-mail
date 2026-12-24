@@ -141,6 +141,7 @@ export interface Server {
   status: 'active' | 'draining' | 'disabled';
   max_memory_pct: number;
   max_disk_pct: number;
+  max_silos: number | null;
   last_capacity: { memoryUsedPct: number | null; diskUsedPct: number | null; measuredAt: string } | null;
   over_capacity: string | null;
   silos?: number;

@@ -8,7 +8,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordAudit, requirePermission } from '../audit/service.ts';
 import type { Actor } from '../auth/permissions.ts';
-import type { Database } from '../db/client.ts';
+import type { Database, DbExecutor } from '../db/client.ts';
 import { servers, silos, type ServerCapacity } from '../db/schema.ts';
 import type { Orchestrator } from '../orchestrator/types.ts';
 
@@ -23,12 +23,14 @@ export const createServerSchema = z.discriminatedUnion('kind', [
     backup_storage_provider_id: z.string().max(200).optional(),
     max_memory_pct: z.int().min(10).max(100).default(80),
     max_disk_pct: z.int().min(10).max(100).default(80),
+    max_silos: z.int().min(0).max(10_000).nullable().default(null),
   }),
   z.object({
     kind: z.literal('docker_local'),
     name: z.string().trim().min(1).max(80),
     max_memory_pct: z.int().min(10).max(100).default(80),
     max_disk_pct: z.int().min(10).max(100).default(80),
+    max_silos: z.int().min(0).max(10_000).nullable().default(null),
   }),
 ]);
 export type CreateServerInput = z.infer<typeof createServerSchema>;
@@ -37,6 +39,7 @@ export const updateServerSchema = z.object({
   status: z.enum(['active', 'draining', 'disabled']).optional(),
   max_memory_pct: z.int().min(10).max(100).optional(),
   max_disk_pct: z.int().min(10).max(100).optional(),
+  max_silos: z.int().min(0).max(10_000).nullable().optional(),
   api_token: z.string().min(10).max(2000).optional(),
   backup_storage_provider_id: z.string().max(200).nullable().optional(),
 });
@@ -56,6 +59,21 @@ export function overCapacity(server: Pick<ServerRow, 'lastCapacity' | 'maxMemory
   }
   return null;
 }
+
+/** Por que o servidor não recebe silos novos (status, limite de silos ou capacidade); nulo se recebe. */
+export function unavailableReason(
+  server: Pick<ServerRow, 'status' | 'maxSilos' | 'lastCapacity' | 'maxMemoryPct' | 'maxDiskPct'>,
+  siloCount: number,
+): string | null {
+  if (server.status !== 'active') return `servidor em estado ${server.status}`;
+  if (server.maxSilos !== null && siloCount >= server.maxSilos) {
+    return `limite de ${String(server.maxSilos)} silo(s) atingido`;
+  }
+  return overCapacity(server);
+}
+
+/** Trava única da alocação de silos: escolher e reservar acontecem sem corrida entre execuções. */
+const SILO_ALLOCATION_LOCK = 7120004;
 
 export class ServersService {
   readonly #db: Database;
@@ -77,8 +95,8 @@ export class ServersService {
     return this.#secretBox.decrypt(server.apiTokenEnc);
   }
 
-  async list() {
-    return this.#db
+  async list(executor: DbExecutor = this.#db) {
+    return executor
       .select({
         server: servers,
         silos: sql<number>`(select count(*)::int from ${silos} where ${silos.serverId} = ${servers.id})`,
@@ -110,6 +128,7 @@ export class ServersService {
         backupStorageProviderId: input.kind === 'easypanel' ? (input.backup_storage_provider_id ?? null) : null,
         maxMemoryPct: input.max_memory_pct,
         maxDiskPct: input.max_disk_pct,
+        maxSilos: input.max_silos,
       })
       .onConflictDoNothing({ target: servers.name })
       .returning();
@@ -135,6 +154,7 @@ export class ServersService {
         ...(input.status !== undefined && { status: input.status }),
         ...(input.max_memory_pct !== undefined && { maxMemoryPct: input.max_memory_pct }),
         ...(input.max_disk_pct !== undefined && { maxDiskPct: input.max_disk_pct }),
+        ...(input.max_silos !== undefined && { maxSilos: input.max_silos }),
         ...(input.api_token !== undefined && { apiTokenEnc: this.#secretBox.encrypt(input.api_token) }),
         ...(input.backup_storage_provider_id !== undefined && {
           backupStorageProviderId: input.backup_storage_provider_id,
@@ -163,11 +183,12 @@ export class ServersService {
 
   /**
    * Escolhe o servidor de um silo novo: só servidores ativos e abaixo dos limites de capacidade;
-   * entre eles, o de menor uso de memória (ou, sem medição, o com menos silos).
+   * entre eles, o de menor uso de memória (ou, sem medição, o com menos silos). Servidores que
+   * atingiram o máximo de silos ficam de fora.
    */
-  async select(): Promise<ServerRow> {
-    const candidates = (await this.list()).filter(
-      ({ server }) => server.status === 'active' && overCapacity(server) === null,
+  async select(executor: DbExecutor = this.#db): Promise<ServerRow> {
+    const candidates = (await this.list(executor)).filter(
+      ({ server, silos: count }) => unavailableReason(server, count) === null,
     );
     candidates.sort(
       (a, b) =>
@@ -175,9 +196,23 @@ export class ServersService {
     );
     const chosen = candidates[0];
     if (!chosen) {
-      throw problems.conflict('Nenhum servidor ativo com capacidade disponível (RAM e disco abaixo do limite).');
+      throw problems.conflict(
+        'Nenhum servidor ativo com capacidade disponível (RAM e disco abaixo do limite e vaga de silo).',
+      );
     }
     return chosen.server;
+  }
+
+  /**
+   * Reserva o servidor de um silo novo dentro da transação `tx`, sob uma trava única: confirma que o
+   * servidor preferido (o escolhido antes) ainda tem vaga ou escolhe outro. A trava dura até o commit,
+   * então duas execuções simultâneas nunca passam do limite de silos de um servidor.
+   */
+  async allocate(tx: DbExecutor, preferredId: string): Promise<ServerRow> {
+    await tx.execute(sql`select pg_advisory_xact_lock(${SILO_ALLOCATION_LOCK})`);
+    const preferred = (await this.list(tx)).find(({ server }) => server.id === preferredId);
+    if (preferred && unavailableReason(preferred.server, preferred.silos) === null) return preferred.server;
+    return this.select(tx);
   }
 
   /** Em desenvolvimento, garante um servidor Docker local para os silos de teste. */

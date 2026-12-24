@@ -181,6 +181,58 @@ describe('provisionamento', () => {
     await owner.request('POST', `/api/provisioning-runs/${run.id}/retries`);
     expect((await latestRun(tenantId)).status).toBe('succeeded');
   });
+
+  async function serverAndSilos() {
+    const [server] = await h.db.select().from(servers);
+    const count = (
+      await h.db
+        .select()
+        .from(silos)
+        .where(eq(silos.serverId, server?.id ?? ''))
+    ).length;
+    return { id: server?.id ?? '', count };
+  }
+
+  async function setMaxSilos(serverId: string, maxSilos: number | null) {
+    const response = await owner.request('PATCH', `/api/servers/${serverId}`, { max_silos: maxSilos });
+    expect(response.statusCode).toBe(200);
+    expect(response.json<{ max_silos: number | null }>().max_silos).toBe(maxSilos);
+  }
+
+  it('respeita o máximo de clientes do servidor; 0 = nenhum cliente novo', async () => {
+    const server = await serverAndSilos();
+    await setMaxSilos(server.id, server.count);
+    const tenantId = await createCourtesy('sem-vaga');
+    let run = await latestRun(tenantId);
+    expect(run.status).toBe('failed');
+    expect(run.steps[0]).toMatchObject({ step: 'select_server', status: 'failed' });
+    expect(run.steps[0]?.error).toContain('vaga de silo');
+
+    await setMaxSilos(server.id, 0);
+    await owner.request('POST', `/api/provisioning-runs/${run.id}/retries`);
+    run = await latestRun(tenantId);
+    expect(run.status).toBe('failed');
+
+    await setMaxSilos(server.id, null);
+    await owner.request('POST', `/api/provisioning-runs/${run.id}/retries`);
+    expect((await latestRun(tenantId)).status).toBe('succeeded');
+    expect((await serverAndSilos()).count).toBe(server.count + 1);
+  });
+
+  it('duas execuções simultâneas de clientes diferentes não passam do limite de clientes', async () => {
+    const server = await serverAndSilos();
+    await setMaxSilos(server.id, server.count + 1);
+    h.autoRun = false;
+    await createCourtesy('vaga-a');
+    await createCourtesy('vaga-b');
+    const runIds = h.pendingRuns.splice(0);
+    h.autoRun = true; // o beforeAll do próximo describe provisiona antes do beforeEach
+    expect(runIds).toHaveLength(2);
+    const results = await Promise.all(runIds.map((id) => h.services.provisioning.execute(id)));
+    expect([...results].sort()).toEqual(['failed', 'succeeded']);
+    expect((await serverAndSilos()).count).toBe(server.count + 1);
+    await setMaxSilos(server.id, null);
+  });
 });
 
 describe('heartbeat e monitoramento', () => {

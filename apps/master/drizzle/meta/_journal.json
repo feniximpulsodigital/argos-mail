@@ -15,6 +15,13 @@
       "when": 1797628091751,
       "tag": "0001_audit_log_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798122454907,
+      "tag": "0002_server_max_silos",
+      "breakpoints": true
     }
   ]
 }

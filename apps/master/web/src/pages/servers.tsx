@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type Server } from '../api.ts';
-import { ErrorAlert, PageHeader } from '../components.tsx';
+import { ErrorAlert, PageHeader, parseOptionalInt } from '../components.tsx';
 import { formatDateTime } from '../format.ts';
 
 function pct(value: number | null | undefined): string {
@@ -13,7 +13,15 @@ function pct(value: number | null | undefined): string {
 function NewServerForm({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ name: '', api_url: '', api_token: '', backup: '', mem: '80', disk: '80' });
+  const [form, setForm] = useState({
+    name: '',
+    api_url: '',
+    api_token: '',
+    backup: '',
+    mem: '80',
+    disk: '80',
+    silos: '',
+  });
   const create = useMutation({
     mutationFn: () =>
       api.request('POST', '/api/servers', {
@@ -24,6 +32,7 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         ...(form.backup ? { backup_storage_provider_id: form.backup } : {}),
         max_memory_pct: Number(form.mem),
         max_disk_pct: Number(form.disk),
+        max_silos: parseOptionalInt(form.silos),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['servers'] });
@@ -55,6 +64,13 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         <TextField label={t('servers.backupProvider')} {...field('backup')} />
         <TextField label={t('servers.maxMemory')} type="number" min={10} max={100} {...field('mem')} />
         <TextField label={t('servers.maxDisk')} type="number" min={10} max={100} {...field('disk')} />
+        <TextField
+          label={t('servers.maxSilos')}
+          hint={t('servers.maxSilosHint')}
+          type="number"
+          min={0}
+          {...field('silos')}
+        />
         <div className="md:col-span-2">
           <ErrorAlert error={create.error} />
         </div>
@@ -66,6 +82,39 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         </div>
       </form>
     </Card>
+  );
+}
+
+/** Limite de clientes do servidor, editável no cartão. */
+function MaxSilosForm({ server }: { server: Server }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(server.max_silos === null ? '' : String(server.max_silos));
+  const save = useMutation({
+    mutationFn: () => api.request('PATCH', `/api/servers/${server.id}`, { max_silos: parseOptionalInt(value) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['servers'] }),
+  });
+  function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+  return (
+    <form className="flex items-end gap-2" onSubmit={submit}>
+      <TextField
+        label={t('servers.maxSilos')}
+        hint={t('servers.maxSilosHint')}
+        type="number"
+        min={0}
+        value={value}
+        onChange={(event) => {
+          setValue(event.target.value);
+        }}
+      />
+      <Button type="submit" variant="secondary" disabled={save.isPending}>
+        {t('servers.saveLimit')}
+      </Button>
+      <ErrorAlert error={save.error} />
+    </form>
   );
 }
 
@@ -136,7 +185,9 @@ export function ServersPage() {
               </div>
               <div>
                 <dt className="text-slate-500">{t('servers.silos')}</dt>
-                <dd>{server.silos ?? 0}</dd>
+                <dd>
+                  {server.silos ?? 0} / {server.max_silos ?? t('servers.unlimited')}
+                </dd>
               </div>
             </dl>
             <p className="text-xs text-slate-500">
@@ -147,6 +198,7 @@ export function ServersPage() {
             {server.over_capacity && (
               <p className="text-sm text-red-700">{t('servers.overCapacity', { problem: server.over_capacity })}</p>
             )}
+            <MaxSilosForm server={server} />
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"

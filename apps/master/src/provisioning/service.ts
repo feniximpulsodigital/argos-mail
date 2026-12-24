@@ -356,22 +356,24 @@ export class ProvisioningService {
 
     generate_secrets: async ({ tenant, outputs }) => {
       const { db, secretBox, config } = this.#deps;
-      const serverId = outputs.select_server?.['server_id'];
-      if (typeof serverId !== 'string') throw new StepError('servidor não escolhido');
-      const inserted = await db
-        .insert(silos)
-        .values({
+      const preferredId = outputs.select_server?.['server_id'];
+      if (typeof preferredId !== 'string') throw new StepError('servidor não escolhido');
+      // A vaga no servidor é confirmada e ocupada na mesma transação (limite de silos sem corrida).
+      return db.transaction(async (tx) => {
+        const existing = await tx.query.silos.findFirst({ where: eq(silos.tenantId, tenant.id) });
+        if (existing) return { generated: false, server_id: existing.serverId };
+        const server = await this.#deps.servers.allocate(tx, preferredId);
+        await tx.insert(silos).values({
           tenantId: tenant.id,
-          serverId,
+          serverId: server.id,
           projectName: projectNameFor(tenant.slug),
           engineImage: config.engineImage,
           encryptionKeyEnc: secretBox.encrypt(generateEncryptionKey()),
           internalSecretEnc: secretBox.encrypt(generateToken(32)),
           dbPasswordEnc: secretBox.encrypt(generateToken(24)),
-        })
-        .onConflictDoNothing({ target: silos.tenantId })
-        .returning({ tenantId: silos.tenantId });
-      return { generated: inserted.length > 0 };
+        });
+        return { generated: true, server_id: server.id };
+      });
     },
 
     aws_resources: async ({ tenant }) => {

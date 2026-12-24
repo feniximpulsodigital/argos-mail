@@ -188,6 +188,8 @@ export const servers = pgTable('servers', {
   status: serverStatus().notNull().default('active'),
   maxMemoryPct: integer().notNull().default(80),
   maxDiskPct: integer().notNull().default(80),
+  /** Máximo de silos neste servidor; nulo = sem limite, 0 = nenhum silo novo. */
+  maxSilos: integer(),
   lastCapacity: jsonb().$type<ServerCapacity>(),
   createdAt: createdAt(),
 });

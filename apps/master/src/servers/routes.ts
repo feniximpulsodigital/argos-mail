@@ -23,6 +23,7 @@ function serializeServer(server: ServerRow, siloCount?: number) {
     status: server.status,
     max_memory_pct: server.maxMemoryPct,
     max_disk_pct: server.maxDiskPct,
+    max_silos: server.maxSilos,
     last_capacity: server.lastCapacity,
     over_capacity: overCapacity(server),
     ...(siloCount !== undefined ? { silos: siloCount } : {}),
