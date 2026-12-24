@@ -31,6 +31,11 @@
       "types": "./dist/documents.d.ts",
       "default": "./dist/documents.js"
     },
+    "./billing": {
+      "@argos/source": "./src/billing.ts",
+      "types": "./dist/billing.d.ts",
+      "default": "./dist/billing.js"
+    },
     "./ids": {
       "@argos/source": "./src/ids.ts",
       "types": "./dist/ids.d.ts",
