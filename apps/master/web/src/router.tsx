@@ -4,10 +4,12 @@ import { sessionQuery } from './api.ts';
 import { Layout } from './layout.tsx';
 import { AlertsPage } from './pages/alerts.tsx';
 import { DashboardPage } from './pages/dashboard.tsx';
+import { FinancePage } from './pages/finance.tsx';
 import { LoginPage } from './pages/login.tsx';
 import { PlanFormPage, PlansPage } from './pages/plans.tsx';
 import { ProvisioningRunPage } from './pages/provisioning-run.tsx';
 import { ServersPage } from './pages/servers.tsx';
+import { SettingsPage } from './pages/settings.tsx';
 import { TenantDetailPage } from './pages/tenant-detail.tsx';
 import { NewTenantPage, TenantsPage } from './pages/tenants.tsx';
 import { UsersPage } from './pages/users.tsx';
@@ -49,6 +51,8 @@ const planRoute = createRoute({ getParentRoute: () => appRoute, path: '/plans/$p
 const serversRoute = createRoute({ getParentRoute: () => appRoute, path: '/servers', component: ServersPage });
 const alertsRoute = createRoute({ getParentRoute: () => appRoute, path: '/alerts', component: AlertsPage });
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
+const financeRoute = createRoute({ getParentRoute: () => appRoute, path: '/finance', component: FinancePage });
+const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -64,6 +68,8 @@ const routeTree = rootRoute.addChildren([
     serversRoute,
     alertsRoute,
     usersRoute,
+    financeRoute,
+    settingsRoute,
   ]),
 ]);
 

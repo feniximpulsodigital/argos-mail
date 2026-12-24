@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { api, type Plan, type PlanFeatures, type PlanLimits } from '../api.ts';
+import { api, type Plan, type PlanFeatures, type PlanLimits, type PriceMigrations } from '../api.ts';
 import { centsToInput, ErrorAlert, PageHeader, parseOptionalInt, parseReais, Section } from '../components.tsx';
-import { formatBRL, formatLimit } from '../format.ts';
+import { formatBRL, formatDate, formatLimit } from '../format.ts';
 
 const LIMIT_KEYS = [
   'contacts',
@@ -321,6 +321,99 @@ function PriceForm({ plan }: { plan: Plan }) {
   );
 }
 
+/** "Migrar assinantes" (seção 3.6): leva quem está numa versão antiga para o preço atual, com aviso. */
+function PriceMigrationSection({ plan }: { plan: Plan }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [noticeDays, setNoticeDays] = useState('30');
+  const key = ['plans', 'price-migrations', plan.id];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => api.request<PriceMigrations>('GET', `/api/plans/${plan.id}/price-migrations`),
+  });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key });
+  const schedule = useMutation({
+    mutationFn: () =>
+      api.request('POST', `/api/plans/${plan.id}/price-migrations`, {
+        notice_days: Number.parseInt(noticeDays, 10),
+      }),
+    onSuccess: refresh,
+  });
+  const cancel = useMutation({
+    mutationFn: (id: string) => api.request('DELETE', `/api/price-migrations/${id}`),
+    onSuccess: refresh,
+  });
+  const data = query.data;
+  if (!data) return <ErrorAlert error={query.error} />;
+  const pending = data.data.some((m) => m.status === 'scheduled');
+  return (
+    <Section title={t('plans.migrate')}>
+      <div className="flex flex-col gap-3">
+        {data.preview.affected === 0 ? (
+          <p className="text-sm text-slate-600">{t('plans.migrateNone')}</p>
+        ) : (
+          <>
+            <Alert tone="info">
+              {t('plans.migrateIntro', { count: data.preview.affected, version: data.preview.to_version })}
+            </Alert>
+            {!pending && (
+              <form
+                className="flex flex-wrap items-end gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  schedule.mutate();
+                }}
+              >
+                <TextField
+                  label={t('plans.noticeDays')}
+                  inputMode="numeric"
+                  value={noticeDays}
+                  onChange={(event) => {
+                    setNoticeDays(event.target.value);
+                  }}
+                />
+                <Button type="submit" disabled={schedule.isPending}>
+                  {t('plans.schedule')}
+                </Button>
+              </form>
+            )}
+          </>
+        )}
+        <ErrorAlert error={schedule.error ?? cancel.error} />
+        {data.data.length > 0 && (
+          <ul className="flex flex-col gap-2 text-sm">
+            {data.data.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-3">
+                <span>
+                  {t('plans.migrationRow', {
+                    version: m.to_version,
+                    date: formatDate(m.effective_on),
+                    status: t(`plans.migrationStatus.${m.status}`),
+                    notified: m.notified_count,
+                    applied: m.applied_count,
+                    failed: m.failed_count,
+                  })}
+                </span>
+                {m.status === 'scheduled' && (
+                  <Button
+                    variant="secondary"
+                    disabled={cancel.isPending}
+                    onClick={() => {
+                      cancel.mutate(m.id);
+                    }}
+                  >
+                    {t('plans.cancelMigration')}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
+  );
+}
+
 export function PlanFormPage() {
   const { planId } = useParams({ strict: false });
   const query = useQuery({
@@ -369,6 +462,7 @@ function PlanForm({ plan }: { plan: Plan | undefined }) {
       <PageHeader title={plan ? `${t('planForm.titleEdit')}: ${plan.name}` : t('planForm.titleNew')} />
       <div className="flex max-w-4xl flex-col gap-6">
         {plan && <PriceForm plan={plan} />}
+        {plan && <PriceMigrationSection plan={plan} />}
         <form className="flex flex-col gap-6" onSubmit={submit}>
           <Section title={t('planForm.identity')}>
             <div className="grid gap-4 md:grid-cols-2">

@@ -14,6 +14,7 @@ import {
   TenantStatusBadge,
 } from '../components.tsx';
 import { formatBRL, formatDateTime, formatDocument } from '../format.ts';
+import { TenantBilling } from './tenant-billing.tsx';
 
 function BillingSummary({ tenant }: { tenant: TenantDetail }) {
   const { t } = useTranslation();
@@ -311,6 +312,8 @@ export function TenantDetailPage() {
             />
           )}
         </Section>
+
+        <TenantBilling tenant={data} />
 
         <Section title={t('tenantDetail.lifecycle')}>
           {data.allowed_transitions.length === 0 && (
