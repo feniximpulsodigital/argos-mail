@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import { sessionQuery } from './api.ts';
 import { Layout } from './layout.tsx';
+import { AnnouncementsPage } from './pages/announcements.tsx';
 import { AlertsPage } from './pages/alerts.tsx';
 import { DashboardPage } from './pages/dashboard.tsx';
 import { FinancePage } from './pages/finance.tsx';
@@ -53,6 +54,11 @@ const alertsRoute = createRoute({ getParentRoute: () => appRoute, path: '/alerts
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
 const financeRoute = createRoute({ getParentRoute: () => appRoute, path: '/finance', component: FinancePage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
+const announcementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/announcements',
+  component: AnnouncementsPage,
+});
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
@@ -70,6 +76,7 @@ const routeTree = rootRoute.addChildren([
     usersRoute,
     financeRoute,
     settingsRoute,
+    announcementsRoute,
   ]),
 ]);
 

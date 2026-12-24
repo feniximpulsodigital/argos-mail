@@ -191,6 +191,18 @@ export function registerConsoleRoutes(
     return services.usage.overview();
   });
 
+  /** Cobrança da conta (vem do master): valor, próximas faturas, notas fiscais. Só o owner vê. */
+  app.get('/console-api/billing', async (request) => {
+    const actor = await consoleActor(services, request);
+    if (actor.role !== 'owner') throw problems.forbidden('owner', 'Só o owner vê a cobrança da conta.');
+    if (!services.master) return { available: false, summary: null };
+    try {
+      return { available: true, summary: await services.master.billingSummary() };
+    } catch {
+      throw problems.serviceUnavailable('Não foi possível consultar a cobrança agora. Tente de novo em instantes.');
+    }
+  });
+
   // --- Administração (owner) -------------------------------------------------------------------
 
   app.get('/console-api/workspaces', async (request) => {

@@ -45,6 +45,7 @@ const services = createServices({
     publicScheme: config.SILO_PUBLIC_SCHEME,
     engineImage: config.ENGINE_IMAGE,
     masterInternalUrl: config.MASTER_INTERNAL_URL,
+    siloSmtpUrl: config.SILO_SMTP_URL,
     healthTimeoutMs: 180_000,
     healthPollMs: 2_000,
   },
@@ -69,6 +70,7 @@ const jobs = await startJobs({
   monitor: services.monitor,
   events: services.events,
   dunning: services.dunning,
+  announcements: services.announcements,
   finance: services.finance,
   runWorkers: config.RUN_WORKERS,
   onError: (error) => {

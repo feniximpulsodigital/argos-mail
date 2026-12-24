@@ -340,3 +340,73 @@ describe('heartbeat e monitoramento', () => {
     expect(after.some((a) => a.kind === 'server_capacity')).toBe(false);
   });
 });
+
+describe('suporte, comunicados e resumo de cobrança para o console', () => {
+  let tenantId: string;
+  let secret: string;
+
+  beforeAll(async () => {
+    tenantId = await createCourtesy('suportado');
+    secret = h.orchestrator.specs.get('t-suportado')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+  });
+
+  it('suporte gera o link de uso único com motivo; fica no audit log; financeiro não pode', async () => {
+    const support = await loginAs(h, { email: 'suporte@argos.test', role: 'suporte' });
+    const noReason = await support.request('POST', `/api/tenants/${tenantId}/support-sessions`, { reason: '' });
+    expect(noReason.statusCode).toBe(422);
+    const created = await support.request('POST', `/api/tenants/${tenantId}/support-sessions`, {
+      reason: 'Chamado 42: dúvida na importação',
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    expect(created.json<{ login_url: string }>().login_url).toContain('/suporte#token=');
+    expect(h.engines.received.get('support:t-suportado')).toMatchObject({
+      operator: { email: 'suporte@argos.test' },
+      reason: 'Chamado 42: dúvida na importação',
+      ttl_seconds: 900,
+    });
+    const audit = await h.pool.query(
+      "SELECT actor_label, details FROM audit_log WHERE action = 'support.impersonate' AND allowed",
+    );
+    expect(audit.rows[0]).toMatchObject({ details: { reason: 'Chamado 42: dúvida na importação' } });
+
+    const finance = await loginAs(h, { email: 'financeiro-sup@argos.test', role: 'financeiro' });
+    const denied = await finance.request('POST', `/api/tenants/${tenantId}/support-sessions`, {
+      reason: 'curiosidade apenas',
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it('comunicado novo vai para os silos no ar', async () => {
+    const created = await owner.request('POST', '/api/announcements', {
+      title: 'Manutenção no domingo',
+      body: 'Das 2h às 3h, envios podem atrasar.',
+      severity: 'warning',
+      starts_at: h.clock.now().toISOString(),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    expect(created.json<{ pushed: number }>().pushed).toBeGreaterThanOrEqual(1);
+    expect(h.engines.received.get('announcements:t-suportado')).toMatchObject({
+      announcements: [expect.objectContaining({ title: 'Manutenção no domingo', severity: 'warning' })],
+    });
+    const id = created.json<{ id: string }>().id;
+    expect((await owner.request('DELETE', `/api/announcements/${id}`)).statusCode).toBe(204);
+    expect(h.engines.received.get('announcements:t-suportado')).toEqual({ announcements: [] });
+  });
+
+  it('o engine consulta o resumo de cobrança assinado com o segredo do silo', async () => {
+    const payload = JSON.stringify({ tenant_id: tenantId });
+    const headers = signRequest(
+      secret,
+      { method: 'POST', pathWithQuery: '/internal/billing-summaries', body: payload },
+      { now: h.clock.now() },
+    );
+    const response = await h.app.inject({
+      method: 'POST',
+      url: '/internal/billing-summaries',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ billing_mode: 'courtesy', cycle_value_cents: 0, payments: [] });
+  });
+});

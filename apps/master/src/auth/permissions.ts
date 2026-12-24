@@ -14,6 +14,7 @@ export const PERMISSIONS = {
   'alerts.resolve': ['owner', 'suporte'],
   'users.manage': ['owner'],
   'support.impersonate': ['owner', 'suporte'],
+  'announcements.write': ['owner', 'suporte'],
   'billing.write': ['owner', 'financeiro'],
   'finance.read': ['owner', 'financeiro'],
   'settings.write': ['owner'],

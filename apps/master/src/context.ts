@@ -8,7 +8,9 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { AuthService } from './auth/service.ts';
 import { systemActor } from './auth/permissions.ts';
+import { AnnouncementsService } from './announcements/service.ts';
 import { CheckoutService, TurnstileVerifier } from './billing/checkout.ts';
+import { SupportService } from './support/service.ts';
 import { Dunning } from './billing/dunning.ts';
 import { BillingEvents } from './billing/events.ts';
 import { FinanceService } from './billing/finance.ts';
@@ -78,6 +80,8 @@ export interface Services {
   priceMigrations: PriceMigrationService;
   finance: FinanceService;
   checkout: CheckoutService;
+  support: SupportService;
+  announcements: AnnouncementsService;
 }
 
 export function createServices(deps: ServiceDeps): Services {
@@ -181,6 +185,23 @@ export function createServices(deps: ServiceDeps): Services {
     priceMigrations,
     finance,
     checkout,
+    support: new SupportService(db, silos),
+    announcements: new AnnouncementsService({
+      db,
+      clock,
+      silos,
+      onPushError: (tenantId, error) => {
+        void alerts
+          .open({
+            dedupeKey: `push_announcements:${tenantId}`,
+            kind: 'push_announcements',
+            severity: 'info',
+            message: `Comunicados não chegaram ao silo: ${error instanceof Error ? error.message : String(error)}`,
+            tenantId,
+          })
+          .catch(() => undefined);
+      },
+    }),
   };
 }
 

@@ -3,16 +3,10 @@
  * enviados), avisos de limite suave, retenção do audit log e limpeza de tokens e sessões vencidos.
  */
 import { addDays, toCalendarDate } from '@argos/shared/dates';
-import { callInternal, masterInternalRoutes, okResponseSchema } from '@argos/shared/internal-api';
 import { and, isNotNull, lt, or } from 'drizzle-orm';
 import type { Services } from '../context.ts';
+import type { MasterClient } from '../silo/master-client.ts';
 import { loginCodes, sessions, userTokens } from '../db/schema.ts';
-
-export interface MasterLink {
-  masterUrl: string;
-  secret: string;
-  tenantId: string;
-}
 
 export interface DailyResult {
   reportedDays: number;
@@ -20,7 +14,7 @@ export interface DailyResult {
   limitNotices: number;
 }
 
-export async function runDailyMaintenance(services: Services, master: MasterLink | null): Promise<DailyResult> {
+export async function runDailyMaintenance(services: Services, master: MasterClient | null): Promise<DailyResult> {
   const now = services.clock.now();
   const today = toCalendarDate(now);
   await services.usage.snapshot(today);
@@ -30,15 +24,7 @@ export async function runDailyMaintenance(services: Services, master: MasterLink
     // Reenvia a última semana (idempotente por dia no master); hoje vai parcial e é substituído amanhã.
     const days = await services.usage.range(addDays(today, -7), today);
     for (const usage of days) {
-      await callInternal({
-        baseUrl: master.masterUrl,
-        secret: master.secret,
-        method: masterInternalRoutes.usageReport.method,
-        path: masterInternalRoutes.usageReport.path,
-        body: { tenant_id: master.tenantId, usage },
-        response: okResponseSchema,
-        timeoutMs: 15_000,
-      });
+      await master.reportUsage(usage);
       await services.usage.markReported(usage.date);
       reportedDays++;
     }

@@ -125,6 +125,17 @@ export class FakeEngines {
       this.received.set(`limits:${project}`, json);
       return Response.json({ ok: true });
     }
+    if (url.pathname === engineInternalRoutes.announcements.path) {
+      this.received.set(`announcements:${project}`, json);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === engineInternalRoutes.supportSession.path) {
+      this.received.set(`support:${project}`, json);
+      return Response.json({
+        login_url: `${spec.engineEnv['PUBLIC_URL'] ?? ''}/suporte#token=token-falso-de-suporte`,
+        expires_at: new Date(Date.now() + 900_000).toISOString(),
+      });
+    }
     return new Response('não encontrado', { status: 404 });
   };
 }

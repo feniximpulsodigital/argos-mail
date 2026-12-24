@@ -290,7 +290,9 @@ export const tenantEvents = pgTable(
       .notNull()
       .references(() => tenants.id),
     kind: text()
-      .$type<'status_change' | 'billing_mode_change' | 'note' | 'provisioning' | 'plan_change' | 'billing'>()
+      .$type<
+        'status_change' | 'billing_mode_change' | 'note' | 'provisioning' | 'plan_change' | 'billing' | 'support'
+      >()
       .notNull(),
     fromStatus: tenantStatus(),
     toStatus: tenantStatus(),
@@ -657,4 +659,24 @@ export const usageDaily = pgTable(
     receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.tenantId, t.date] })],
+);
+
+/**
+ * Comunicados da plataforma para os clientes (seção 3.5): aparecem no console de todos os silos
+ * entre `startsAt` e `endsAt`. O conjunto vigente e futuro é reenviado a cada mudança e no job diário.
+ */
+export const announcements = pgTable(
+  'announcements',
+  {
+    id: uuid().primaryKey(),
+    title: text().notNull(),
+    body: text().notNull(),
+    severity: text().$type<'info' | 'warning' | 'critical'>().notNull(),
+    startsAt: timestamp({ withTimezone: true }).notNull(),
+    endsAt: timestamp({ withTimezone: true }),
+    createdByUserId: uuid(),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('announcements_period_idx').on(t.startsAt, t.endsAt)],
 );

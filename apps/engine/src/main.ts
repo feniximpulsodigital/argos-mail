@@ -7,11 +7,12 @@ import { loadConfig } from './config.ts';
 import { createServices, internalAccountOf } from './context.ts';
 import { createDatabase, migrateEngine } from './db/client.ts';
 import { buildInternalApp } from './internal/internal-app.ts';
-import { runDailyMaintenance, type MasterLink } from './jobs/daily.ts';
+import { runDailyMaintenance } from './jobs/daily.ts';
 import { PgBossQueue, QUEUES } from './jobs/queue.ts';
 import { AdapterSystemMailer, NullSystemMailer, type SystemMailer } from './mail/system-mail.ts';
 import { buildPublicApp } from './public-app.ts';
 import { startHeartbeat } from './silo/heartbeat.ts';
+import { MasterClient, type MasterLink } from './silo/master-client.ts';
 
 const importJobSchema = z.object({ import_id: z.uuid() });
 
@@ -38,6 +39,13 @@ const mailer: SystemMailer = config.SMTP_URL
     )
   : new NullSystemMailer();
 
+const [currentSecret] = config.INTERNAL_API_SECRETS;
+const master: MasterLink | null =
+  config.MASTER_URL && config.TENANT_ID && currentSecret
+    ? { masterUrl: config.MASTER_URL, secret: currentSecret, tenantId: config.TENANT_ID }
+    : null;
+const masterClient = master ? new MasterClient(master) : null;
+
 const services = createServices({
   db,
   clock: systemClock,
@@ -46,13 +54,8 @@ const services = createServices({
   queue,
   publicUrl: config.PUBLIC_URL,
   sessionTtlHours: config.SESSION_TTL_HOURS,
+  master: masterClient,
 });
-
-const [currentSecret] = config.INTERNAL_API_SECRETS;
-const master: MasterLink | null =
-  config.MASTER_URL && config.TENANT_ID && currentSecret
-    ? { masterUrl: config.MASTER_URL, secret: currentSecret, tenantId: config.TENANT_ID }
-    : null;
 
 const runsHttp = config.ENGINE_ROLE !== 'worker';
 const runsWorkers = config.ENGINE_ROLE !== 'api';
@@ -81,7 +84,7 @@ const internalApp = buildInternalApp({
 if (runsWorkers) {
   await queue.work(QUEUES.contactImport, (data) => services.imports.process(importJobSchema.parse(data).import_id));
   await queue.work(QUEUES.dailyMaintenance, async () => {
-    const result = await runDailyMaintenance(services, master);
+    const result = await runDailyMaintenance(services, masterClient);
     log.info(result, 'manutenção diária concluída');
   });
   await queue.schedule(QUEUES.dailyMaintenance, '15 3 * * *');

@@ -45,6 +45,8 @@ export interface ProvisioningConfig {
   publicScheme: 'http' | 'https';
   engineImage: string;
   masterInternalUrl: string;
+  /** SMTP passado aos engines (dev: Mailpit). Em produção, vazio: o envio sai pelo SES. */
+  siloSmtpUrl?: string | undefined;
   /** Quanto esperar o `/internal/health` ficar verde. */
   healthTimeoutMs: number;
   healthPollMs: number;
@@ -328,6 +330,7 @@ export class ProvisioningService {
         INTERNAL_API_SECRETS: secretBox.decrypt(silo.internalSecretEnc),
         SILO_ENCRYPTION_KEY: secretBox.decrypt(silo.encryptionKeyEnc),
         COOKIE_SECURE: String(config.publicScheme === 'https'),
+        ...(config.siloSmtpUrl ? { SMTP_URL: config.siloSmtpUrl } : {}),
       },
     };
   }

@@ -210,6 +210,37 @@ export const usageReportBodySchema = z.object({
 });
 export type UsageReportBody = z.infer<typeof usageReportBodySchema>;
 
+/** Resumo de cobrança para a página "Plano e uso" do console (o engine pede; o master responde). */
+export const billingSummaryBodySchema = z.object({ tenant_id: z.uuid() });
+export type BillingSummaryBody = z.infer<typeof billingSummaryBodySchema>;
+
+export const billingSummaryResponseSchema = z.object({
+  billing_mode: z.enum(['standard', 'custom_price', 'discount', 'courtesy']),
+  billing_cycle: z.enum(['monthly', 'yearly']),
+  cycle_value_cents: count,
+  courtesy_ends_at: instant.nullable(),
+  next_due_date: calendarDate.nullable(),
+  payments: z.array(
+    z.object({
+      description: z.string(),
+      due_date: calendarDate,
+      value_cents: count,
+      status: z.string(),
+      paid_on: calendarDate.nullable(),
+      invoice_url: z.string().nullable(),
+    }),
+  ),
+  invoices: z.array(
+    z.object({
+      number: z.string().nullable(),
+      status: z.string(),
+      value_cents: count,
+      pdf_url: z.string().nullable(),
+    }),
+  ),
+});
+export type BillingSummary = z.infer<typeof billingSummaryResponseSchema>;
+
 // ---------------------------------------------------------------------------------------------
 // Tabela de rotas
 
@@ -253,5 +284,11 @@ export const masterInternalRoutes = {
     path: '/internal/usage-reports',
     body: usageReportBodySchema,
     response: emptyResponse,
+  },
+  billingSummary: {
+    method: 'POST',
+    path: '/internal/billing-summaries',
+    body: billingSummaryBodySchema,
+    response: billingSummaryResponseSchema,
   },
 } as const;

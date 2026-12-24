@@ -16,6 +16,7 @@ export const OPEN_WHEN_SUSPENDED = new Set([
   '/console-api/session',
   '/console-api/activation',
   '/console-api/account',
+  '/console-api/billing',
   '/console-api/data-export',
   '/console-api/login-codes',
   '/console-api/support-session',

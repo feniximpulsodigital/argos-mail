@@ -170,6 +170,12 @@ export function TenantDetailPage() {
     mutationFn: () => api.request<Run>('POST', `/api/tenants/${tenantId}/provisioning-runs`),
     onSuccess: (run) => navigate({ to: '/provisioning-runs/$runId', params: { runId: run.id } }),
   });
+  const support = useMutation({
+    mutationFn: (reason: string) =>
+      api.request<{ login_url: string; expires_at: string }>('POST', `/api/tenants/${tenantId}/support-sessions`, {
+        reason,
+      }),
+  });
   const addNote = useMutation({
     mutationFn: () => api.request('POST', `/api/tenants/${tenantId}/notes`, { text: note }),
     onSuccess: async () => {
@@ -195,7 +201,7 @@ export function TenantDetailPage() {
           </Link>
         }
       />
-      <ErrorAlert error={transition.error ?? reprovision.error ?? addNote.error} />
+      <ErrorAlert error={transition.error ?? reprovision.error ?? addNote.error ?? support.error} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title={t('tenantDetail.data')}>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -255,6 +261,28 @@ export function TenantDetailPage() {
             </dl>
           ) : (
             <p className="text-sm text-slate-500">{t('tenantDetail.noSilo')}</p>
+          )}
+          {data.silo && (data.status === 'active' || data.status === 'suspended') && (
+            <div className="mt-3 flex flex-col gap-2">
+              <p className="text-xs text-slate-500">{t('tenantDetail.supportHint')}</p>
+              <ActionWithReason
+                label={t('tenantDetail.supportEnter')}
+                busy={support.isPending}
+                onConfirm={(reason) => {
+                  support.mutate(reason);
+                }}
+              />
+              {support.data && (
+                <a
+                  href={support.data.login_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sm text-brand-700 underline"
+                >
+                  {t('tenantDetail.supportOpen', { time: formatDateTime(support.data.expires_at) })}
+                </a>
+              )}
+            </div>
           )}
         </Section>
 

@@ -31,6 +31,11 @@ const envSchema = z
     SILO_PUBLIC_SCHEME: z.enum(['http', 'https']).default('https'),
     /** Imagem do engine usada em silos novos. */
     ENGINE_IMAGE: z.string().default('ghcr.io/feniximpulsodigital/argos-engine:latest'),
+    /**
+     * SMTP dos emails de sistema dos silos (código de acesso, convites, double opt-in) até o SES da
+     * Fase 5. Só dev/teste: `smtp://mailpit:1025` (os engines de dev ficam na rede `argos-dev`).
+     */
+    SILO_SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
     /** URL pela qual os engines alcançam o master (heartbeat). */
     MASTER_INTERNAL_URL: z.url().default('http://host.docker.internal:4000'),
     /** Liga os workers (provisionamento, monitoramento, cobrança) neste processo. */

@@ -17,6 +17,8 @@ import { registerProvisioningRoutes } from './provisioning/routes.ts';
 import { registerServerRoutes } from './servers/routes.ts';
 import { registerTenantRoutes } from './tenants/routes.ts';
 import { registerUserRoutes } from './users/routes.ts';
+import { registerAnnouncementRoutes } from './announcements/routes.ts';
+import { registerSupportRoutes } from './support/routes.ts';
 
 export interface MasterAppOptions {
   version: string;
@@ -59,6 +61,8 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     credentialAttemptsPerMinute: options.credentialAttemptsPerMinute ?? 10,
   });
   registerUserRoutes(app, services.users);
+  registerSupportRoutes(app, services.support);
+  registerAnnouncementRoutes(app, services.announcements);
   registerPlanRoutes(app, services.plans);
   registerTenantRoutes(app, services.tenants);
   registerServerRoutes(app, services.servers);
@@ -87,6 +91,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     nonceStore: options.nonceStore,
     alerts: services.alerts,
     clock: options.clock,
+    billing: services.billing,
   });
 
   return app;

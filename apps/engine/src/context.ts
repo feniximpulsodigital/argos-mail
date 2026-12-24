@@ -22,6 +22,7 @@ import { ListsService } from './lists/service.ts';
 import type { SystemMailer } from './mail/system-mail.ts';
 import { SiloKeys } from './security/keys.ts';
 import { SiloService } from './silo/bootstrap.ts';
+import type { MasterClient } from './silo/master-client.ts';
 import { UsageService } from './usage/service.ts';
 import { WorkspacesService } from './workspaces/service.ts';
 
@@ -33,6 +34,8 @@ export interface ServiceDeps {
   queue: JobQueue;
   publicUrl: string;
   sessionTtlHours: number;
+  /** Ligação com o master (uso diário, resumo de cobrança); nula em dev sem master. */
+  master?: MasterClient | null;
   /** Verificador do captcha a partir do segredo do workspace (padrão: Turnstile real). */
   captcha?: (secret: string) => CaptchaVerifier;
 }
@@ -53,6 +56,7 @@ export function createServices(deps: ServiceDeps) {
     clock,
     keys,
     queue: deps.queue,
+    master: deps.master ?? null,
     publicUrl,
     silo,
     usage,

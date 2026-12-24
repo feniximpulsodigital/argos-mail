@@ -6,6 +6,7 @@
  */
 import { BILLING_TIME_ZONE } from '@argos/shared/dates';
 import { PgBoss } from 'pg-boss';
+import type { AnnouncementsService } from '../announcements/service.ts';
 import type { Dunning } from '../billing/dunning.ts';
 import type { BillingEvents, EventQueue } from '../billing/events.ts';
 import type { FinanceService } from '../billing/finance.ts';
@@ -30,6 +31,7 @@ export interface JobsOptions {
   events: BillingEvents;
   dunning: Dunning;
   finance: FinanceService;
+  announcements: Pick<AnnouncementsService, 'pushAll'>;
   /** Liga os workers neste processo (sem eles, este processo só enfileira). */
   runWorkers: boolean;
   onError: (error: unknown) => void;
@@ -85,6 +87,8 @@ export async function startJobs(options: JobsOptions): Promise<Jobs> {
     await boss.work(QUEUES.billingDaily, async () => {
       await options.dunning.daily();
       await options.finance.checkMargins();
+      // Silos que estavam fora do ar (ou novos) recebem os comunicados vigentes.
+      await options.announcements.pushAll();
     });
     await boss.work(QUEUES.billingReconcile, async () => {
       await options.dunning.reconcile();

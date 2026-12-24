@@ -5,7 +5,14 @@
  * a chamada até o engine confirmar (coluna `silos.engine_suspended`).
  */
 import type { Clock } from '@argos/shared/dates';
-import { callInternal, engineInternalRoutes, type OpenInvoice } from '@argos/shared/internal-api';
+import {
+  callInternal,
+  engineInternalRoutes,
+  type AnnouncementsBody,
+  type OpenInvoice,
+  type SupportSessionResponse,
+} from '@argos/shared/internal-api';
+import { problems } from '@argos/server-kit';
 import type { SecretBox } from '@argos/server-kit';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
@@ -40,10 +47,10 @@ export class SiloControl {
     return (await this.#deps.db.query.silos.findFirst({ where: eq(silos.tenantId, tenantId) })) ?? null;
   }
 
-  async #call(silo: SiloRow, route: keyof typeof engineInternalRoutes, body: unknown): Promise<void> {
+  async #call(silo: SiloRow, route: keyof typeof engineInternalRoutes, body: unknown): Promise<unknown> {
     if (!silo.internalUrl) throw new Error('silo sem URL interna');
     const definition = engineInternalRoutes[route];
-    await callInternal({
+    return callInternal({
       baseUrl: silo.internalUrl,
       secret: this.#deps.secretBox.decrypt(silo.internalSecretEnc),
       method: definition.method,
@@ -103,6 +110,24 @@ export class SiloControl {
       .where(eq(tenants.id, tenantId));
     if (!row) return;
     await this.#call(silo, 'limits', limitsBodyFor(row.plan));
+  }
+
+  /** Link de uso único (15 min) para o suporte entrar no console do cliente (seção 3.5). */
+  async supportSession(
+    tenantId: string,
+    input: { operator: { id: string; name: string; email: string }; reason: string },
+  ): Promise<SupportSessionResponse> {
+    const silo = await this.#silo(tenantId);
+    if (!silo?.internalUrl || silo.engineStoppedAt) throw problems.conflict('O silo deste cliente não está no ar.');
+    return (await this.#call(silo, 'supportSession', { ...input, ttl_seconds: 900 })) as SupportSessionResponse;
+  }
+
+  /** Substitui os comunicados do silo. Sem silo no ar, nada a fazer. */
+  async pushAnnouncements(tenantId: string, body: AnnouncementsBody): Promise<boolean> {
+    const silo = await this.#silo(tenantId);
+    if (!silo?.internalUrl || silo.engineStoppedAt) return false;
+    await this.#call(silo, 'announcements', body);
+    return true;
   }
 
   /** Para o engine (economia, seção 4.4). O banco e os backups ficam. */

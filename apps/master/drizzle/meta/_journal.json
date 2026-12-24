@@ -36,6 +36,13 @@
       "when": 1798145754972,
       "tag": "0004_price_migrations",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798148715619,
+      "tag": "0005_announcements",
+      "breakpoints": true
     }
   ]
 }

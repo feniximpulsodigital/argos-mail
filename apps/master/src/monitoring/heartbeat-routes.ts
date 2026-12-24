@@ -1,9 +1,12 @@
 /**
- * API interna do master chamada pelos engines (`/internal/heartbeat`, `/internal/usage-reports`). A requisição é assinada com o
+ * API interna do master chamada pelos engines (`/internal/heartbeat`, `/internal/usage-reports`,
+ * `/internal/billing-summaries`). A requisição é assinada com o
  * segredo do silo: o `tenant_id` do corpo só serve para achar qual segredo conferir.
  */
 import type { Clock } from '@argos/shared/dates';
 import {
+  billingSummaryBodySchema,
+  type BillingSummary,
   heartbeatBodySchema,
   masterInternalRoutes,
   usageReportBodySchema,
@@ -16,7 +19,10 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../db/client.ts';
 import { silos, usageDaily } from '../db/schema.ts';
+import type { BillingService } from '../billing/service.ts';
 import type { AlertsService } from './alerts.ts';
+
+const OPEN_PAYMENT = new Set(['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS']);
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -30,6 +36,8 @@ export interface HeartbeatDeps {
   nonceStore: NonceStore;
   alerts: AlertsService;
   clock: Clock;
+  /** Resumo de cobrança para a página de plano do console; ausente nos testes sem cobrança. */
+  billing?: Pick<BillingService, 'overview'>;
 }
 
 export async function registerInternalRoutes(app: FastifyInstance, deps: HeartbeatDeps): Promise<void> {
@@ -99,6 +107,41 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Heartbe
         .onConflictDoUpdate({ target: [usageDaily.tenantId, usageDaily.date], set: values });
       return { ok: true as const };
     });
+    // Resumo de cobrança mostrado ao cliente no console (só leitura; sem dados de cartão).
+    const billing = deps.billing;
+    if (billing) {
+      scope.post(masterInternalRoutes.billingSummary.path, async (request): Promise<BillingSummary> => {
+        const silo = await verifiedSilo(request, 'resumo de cobrança');
+        billingSummaryBodySchema.parse(request.body);
+        const overview = await billing.overview(silo.tenantId);
+        const visible = overview.payments.filter((p) => !p.deleted);
+        const open = visible
+          .filter((p) => OPEN_PAYMENT.has(p.status))
+          .map((p) => p.dueDate)
+          .sort();
+        return {
+          billing_mode: overview.tenant.billingMode,
+          billing_cycle: overview.tenant.billingCycle,
+          cycle_value_cents: overview.cycleValueCents,
+          courtesy_ends_at: overview.tenant.courtesyEndsAt?.toISOString() ?? null,
+          next_due_date: open[0] ?? null,
+          payments: visible.slice(0, 12).map((p) => ({
+            description: p.description,
+            due_date: p.dueDate,
+            value_cents: p.valueCents,
+            status: p.status,
+            paid_on: p.paidOn,
+            invoice_url: p.invoiceUrl,
+          })),
+          invoices: overview.invoices.slice(0, 12).map((i) => ({
+            number: i.number,
+            status: i.status,
+            value_cents: i.valueCents ?? 0,
+            pdf_url: i.pdfUrl,
+          })),
+        };
+      });
+    }
     done();
   });
 }
