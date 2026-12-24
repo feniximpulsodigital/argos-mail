@@ -47,6 +47,16 @@ export const problems = {
   paymentRequired: (detail: string) => new HttpProblem({ status: 402, title: 'Pagamento pendente', detail }),
   /** Dependência externa fora do ar (Asaas, por exemplo); o cliente pode tentar de novo. */
   serviceUnavailable: (detail: string) => new HttpProblem({ status: 503, title: 'Serviço indisponível', detail }),
+  /** Limite rígido do plano (excedente desligado): a ação passaria do limite contratado. */
+  planLimit: (resource: string, detail: string, limit: number) =>
+    new HttpProblem({
+      status: 422,
+      type: 'https://argosmail.com.br/problemas/limite-do-plano',
+      title: 'Limite do plano atingido',
+      detail,
+      resource,
+      limit,
+    }),
 };
 
 export interface ValidationIssue {

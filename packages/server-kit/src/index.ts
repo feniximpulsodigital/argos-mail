@@ -5,4 +5,5 @@ export * from './secret-box.ts';
 export * from './spa.ts';
 export * from './tokens.ts';
 export * from './totp.ts';
+export * from './turnstile.ts';
 export * from './db.ts';

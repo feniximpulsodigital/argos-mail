@@ -6,7 +6,7 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import { addDays, toCalendarDate, type Clock } from '@argos/shared/dates';
-import { generateToken, hashToken, HttpProblem, problems } from '@argos/server-kit';
+import { generateToken, hashToken, HttpProblem, problems, type CaptchaVerifier } from '@argos/server-kit';
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/client.ts';
@@ -17,35 +17,7 @@ import { billingActor } from './lifecycle.ts';
 import type { BillingService } from './service.ts';
 import type { SettingsService } from './settings.ts';
 
-const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-
-/** Validação do token do Turnstile no servidor (`siteverify`). */
-export class TurnstileVerifier {
-  readonly #secret: string;
-  readonly #fetch: typeof fetch;
-
-  constructor(secret: string, fetchImpl: typeof fetch = fetch) {
-    this.#secret = secret;
-    this.#fetch = fetchImpl;
-  }
-
-  async verify(token: string, remoteIp: string | null): Promise<boolean> {
-    const form = new URLSearchParams({ secret: this.#secret, response: token });
-    if (remoteIp) form.set('remoteip', remoteIp);
-    try {
-      const response = await this.#fetch(TURNSTILE_VERIFY_URL, {
-        method: 'POST',
-        body: form,
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!response.ok) return false;
-      const body = z.object({ success: z.boolean() }).safeParse(await response.json());
-      return body.success && body.data.success;
-    } catch {
-      return false;
-    }
-  }
-}
+export { TurnstileVerifier } from '@argos/server-kit';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const email = z.email().transform((value) => value.trim().toLowerCase());
@@ -74,7 +46,7 @@ export interface CheckoutDeps {
   tenants: TenantsService;
   billing: BillingService;
   settings: SettingsService;
-  turnstile: TurnstileVerifier;
+  turnstile: CaptchaVerifier;
   /** Página do site que acompanha o pedido (o Asaas volta para ela depois do pagamento). */
   siteUrl: string;
 }
