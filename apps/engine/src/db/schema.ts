@@ -1,6 +1,23 @@
 import type { LimitsBody, OpenInvoice } from '@argos/shared/internal-api';
 import { sql } from 'drizzle-orm';
-import { check, index, jsonb, pgEnum, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  check,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 
 /** Nonces já usados na API interna (anti-replay, ADR-0005). Linhas expiradas são apagadas periodicamente. */
 export const internalRequestNonces = pgTable(
@@ -13,7 +30,7 @@ export const internalRequestNonces = pgTable(
 );
 
 // ---------------------------------------------------------------------------------------------
-// Identidade do silo e acesso ao console (mínimo da Fase 2; papéis e permissões granulares na Fase 4)
+// Identidade do silo e acesso ao console
 
 /** Suspensão por falta de pagamento, aplicada pelo master (`POST /internal/suspend`, seção 4.4). */
 export interface SiloSuspension {
@@ -33,6 +50,8 @@ export const siloSettings = pgTable(
     settings: jsonb().$type<LimitsBody>().notNull(),
     /** Nulo = conta liberada. Com valor: tela de bloqueio no console, API 402 e envios parados. */
     suspension: jsonb().$type<SiloSuspension>(),
+    /** O owner pode exigir 2FA de todos os membros (seção 5.1). */
+    requireTotp: boolean().notNull().default(false),
     bootstrappedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -50,8 +69,46 @@ export const users = pgTable('users', {
   passwordHash: text(),
   activatedAt: timestamp({ withTimezone: true }),
   disabledAt: timestamp({ withTimezone: true }),
+  /** Segredo TOTP cifrado com a chave do silo; o 2FA vale a partir de `totpEnabledAt`. */
+  totpSecretEnc: text(),
+  totpEnabledAt: timestamp({ withTimezone: true }),
+  /** Último passo TOTP aceito (o mesmo código não entra duas vezes). */
+  totpLastStep: bigint({ mode: 'number' }),
+  failedLogins: integer().notNull().default(0),
+  lockedUntil: timestamp({ withTimezone: true }),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Códigos de recuperação do 2FA (10, uso único; só o hash). */
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    id: uuid().primaryKey(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text().notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index('recovery_codes_user_idx').on(table.userId)],
+);
+
+/** Código mágico de acesso por email (6 dígitos, 10 minutos, poucas tentativas). */
+export const loginCodes = pgTable(
+  'login_codes',
+  {
+    id: uuid().primaryKey(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text().notNull(),
+    attempts: integer().notNull().default(0),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('login_codes_user_idx').on(table.userId)],
+);
 
 /** Tokens de uso único (ativação de conta); só o hash fica no banco. */
 export const userTokens = pgTable(
@@ -61,8 +118,11 @@ export const userTokens = pgTable(
     userId: uuid()
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    purpose: text().$type<'activation'>().notNull(),
+    /** `activation`: primeiro acesso / convite; `support`: impersonação do suporte (uso único, 15 min). */
+    purpose: text().$type<'activation' | 'support'>().notNull(),
     tokenHash: text().notNull().unique(),
+    /** Dados do token (no suporte: operador e motivo). */
+    data: jsonb().$type<Record<string, unknown>>(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     usedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -79,6 +139,10 @@ export const sessions = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text().notNull().unique(),
     csrfToken: text().notNull(),
+    /** `pending_2fa` depois do primeiro fator, quando o 2FA está ativo ou é exigido. */
+    stage: text().$type<'pending_2fa' | 'active'>().notNull().default('active'),
+    /** Sessão aberta pelo suporte da plataforma (impersonação): quem e por quê. */
+    impersonator: jsonb().$type<{ operator_id: string; name: string; email: string; reason: string }>(),
     ip: text(),
     userAgent: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -88,3 +152,347 @@ export const sessions = pgTable(
   },
   (table) => [index('sessions_user_idx').on(table.userId)],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Workspaces, membros, chaves de API e audit log (seção 5.1)
+
+export const workspaces = pgTable('workspaces', {
+  id: uuid().primaryKey(),
+  name: text().notNull(),
+  /** Retenção do audit log (dias). */
+  auditRetentionDays: integer().notNull().default(365),
+  /** Turnstile do formulário público de inscrição (opcional): chave do site e segredo cifrado. */
+  turnstileSiteKey: text(),
+  turnstileSecretEnc: text(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Membro de um workspace com as permissões dele (o owner do silo tem tudo em todos). */
+export const workspaceMembers = pgTable(
+  'workspace_members',
+  {
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    permissions: text()
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index('workspace_members_user_idx').on(table.userId),
+  ],
+);
+
+export const apiKeys = pgTable(
+  'api_keys',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    /** Começo da chave, para reconhecer na lista (o segredo só é mostrado na criação). */
+    prefix: text().notNull(),
+    secretHash: text().notNull().unique(),
+    permissions: text().array().notNull(),
+    createdByUserId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index('api_keys_workspace_idx').on(table.workspaceId)],
+);
+
+/** Somente inclusão (trigger na migration); a retenção apaga linhas antigas por um caminho controlado. */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid(),
+    actorUserId: uuid(),
+    actorApiKeyId: uuid(),
+    actorLabel: text().notNull(),
+    /** Preenchido quando a ação foi feita pelo suporte da plataforma em nome do cliente. */
+    impersonator: text(),
+    action: text().notNull(),
+    targetType: text(),
+    targetId: text(),
+    ip: text(),
+    allowed: boolean().notNull().default(true),
+    details: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('audit_log_workspace_created_idx').on(table.workspaceId, table.createdAt),
+    index('audit_log_created_idx').on(table.createdAt),
+  ],
+);
+
+/** Comunicados da plataforma (substituídos em bloco pelo master). */
+export const announcements = pgTable('announcements', {
+  id: uuid().primaryKey(),
+  title: text().notNull(),
+  body: text().notNull(),
+  severity: text().$type<'info' | 'warning' | 'critical'>().notNull(),
+  startsAt: timestamp({ withTimezone: true }).notNull(),
+  endsAt: timestamp({ withTimezone: true }),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Contatos (seção 5.2)
+
+export const customFieldType = pgEnum('custom_field_type', ['text', 'number', 'date', 'json']);
+
+export const customFields = pgTable(
+  'custom_fields',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    key: text().notNull(),
+    label: text().notNull(),
+    type: customFieldType().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('custom_fields_workspace_key_idx').on(table.workspaceId, table.key)],
+);
+
+export interface ContactAddress {
+  street?: string;
+  number?: string;
+  complement?: string;
+  district?: string;
+  city?: string;
+  state?: string;
+  postal_code?: string;
+  country?: string;
+}
+
+export const contacts = pgTable(
+  'contacts',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Normalizado (trim + minúsculas). */
+    email: text().notNull(),
+    externalId: text(),
+    firstName: text(),
+    lastName: text(),
+    phone: text(),
+    address: jsonb().$type<ContactAddress>(),
+    language: text(),
+    timezone: text(),
+    custom: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** Consentimento de rastreamento, separado para abertura e clique (nulo = não informado). */
+    trackOpens: boolean(),
+    trackClicks: boolean(),
+    trackingConsentAt: timestamp({ withTimezone: true }),
+    trackingConsentSource: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('contacts_workspace_email_idx').on(table.workspaceId, table.email),
+    index('contacts_workspace_external_idx').on(table.workspaceId, table.externalId),
+    index('contacts_workspace_id_idx').on(table.workspaceId, table.id),
+  ],
+);
+
+/** Linha do tempo do contato (inscrições, consentimentos, importações; envios e eventos nas próximas fases). */
+export const contactEvents = pgTable(
+  'contact_events',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid().notNull(),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    kind: text().notNull(),
+    data: jsonb().$type<Record<string, unknown>>(),
+    occurredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('contact_events_contact_idx').on(table.contactId, table.occurredAt)],
+);
+
+/** Registro de consentimento (com data e origem): rastreamento e inscrições. */
+export const consentRecords = pgTable(
+  'consent_records',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid().notNull(),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    kind: text().$type<'tracking_opens' | 'tracking_clicks' | 'subscription'>().notNull(),
+    listId: uuid(),
+    granted: boolean().notNull(),
+    source: text().notNull(),
+    ip: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('consent_records_contact_idx').on(table.contactId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Listas e inscrições (seção 5.3)
+
+export const lists = pgTable(
+  'lists',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    description: text(),
+    visibility: text().$type<'public' | 'private'>().notNull().default('private'),
+    doubleOptIn: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('lists_workspace_idx').on(table.workspaceId)],
+);
+
+export const subscriptionStatus = pgEnum('subscription_status', [
+  'active',
+  'pending',
+  'unsubscribed',
+  'bounced',
+  'complained',
+]);
+
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    listId: uuid()
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    workspaceId: uuid().notNull(),
+    status: subscriptionStatus().notNull(),
+    source: text().notNull(),
+    /** Hash do token do double opt-in (enquanto `pending`). */
+    confirmTokenHash: text(),
+    confirmExpiresAt: timestamp({ withTimezone: true }),
+    confirmedAt: timestamp({ withTimezone: true }),
+    unsubscribedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.listId, table.contactId] }),
+    index('subscriptions_contact_idx').on(table.contactId),
+    index('subscriptions_list_status_idx').on(table.listId, table.status),
+    uniqueIndex('subscriptions_confirm_token_idx').on(table.confirmTokenHash),
+  ],
+);
+
+/**
+ * Memória de descadastros, bounces e reclamações que sobrevive à exclusão do contato (LGPD): só um
+ * HMAC do email com a chave do silo. `listId` nulo = vale para todas as listas (bounce, reclamação).
+ */
+export const suppressions = pgTable(
+  'suppressions',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    emailHash: text().notNull(),
+    listId: uuid(),
+    reason: text().$type<'unsubscribed' | 'bounced' | 'complained'>().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [unique('suppressions_unique').on(table.workspaceId, table.emailHash, table.listId).nullsNotDistinct()],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Importação CSV (seção 5.2)
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+export interface ImportMapping {
+  /** Coluna do CSV → campo do contato (`email`, `first_name`, ..., `custom.<chave>`) ou ignorar. */
+  columns: Record<string, string>;
+  list_ids: string[];
+  /** Atualizar contatos que já existem (senão só cria os novos). */
+  update_existing: boolean;
+}
+
+export interface ImportRowError {
+  row: number;
+  message: string;
+}
+
+export const contactImports = pgTable(
+  'contact_imports',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    filename: text().notNull(),
+    status: text().$type<'uploaded' | 'queued' | 'running' | 'completed' | 'failed'>().notNull(),
+    /** Arquivo enviado; apagado no fim do processamento. */
+    content: bytea(),
+    mapping: jsonb().$type<ImportMapping>(),
+    totalRows: integer().notNull().default(0),
+    processedRows: integer().notNull().default(0),
+    createdCount: integer().notNull().default(0),
+    updatedCount: integer().notNull().default(0),
+    skippedCount: integer().notNull().default(0),
+    errorCount: integer().notNull().default(0),
+    /** Até 1.000 erros por linha, para o relatório. */
+    errors: jsonb().$type<ImportRowError[]>().notNull().default([]),
+    failure: text(),
+    createdByUserId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp({ withTimezone: true }),
+    finishedAt: timestamp({ withTimezone: true }),
+    durationMs: integer(),
+  },
+  (table) => [index('contact_imports_workspace_idx').on(table.workspaceId, table.createdAt)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Uso e limites do plano
+
+/** Avisos de limite suave já enviados (80% e 100%), um por recurso e período. */
+export const limitNotices = pgTable(
+  'limit_notices',
+  {
+    resource: text().notNull(),
+    level: integer().notNull(),
+    /** `AAAA-MM` para limites mensais; `total` para os absolutos (contatos). */
+    period: text().notNull(),
+    sentAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.resource, table.level, table.period] })],
+);
+
+/** Uso diário do silo (enviado ao master; idempotente por dia). */
+export const usageDaily = pgTable('usage_daily', {
+  date: text().primaryKey(),
+  emailsSent: integer().notNull().default(0),
+  contactsTotal: integer().notNull().default(0),
+  bounces: integer().notNull().default(0),
+  complaints: integer().notNull().default(0),
+  workspaces: integer().notNull().default(0),
+  members: integer().notNull().default(0),
+  aiAssistantRequests: integer().notNull().default(0),
+  mcpToolCalls: integer().notNull().default(0),
+  reportedAt: timestamp({ withTimezone: true }),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
