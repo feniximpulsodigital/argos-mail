@@ -43,6 +43,10 @@ export const problems = {
   unprocessable: (detail: string, errors?: ValidationIssue[]) =>
     new HttpProblem({ status: 422, title: 'Dados inválidos', detail, ...(errors ? { errors } : {}) }),
   tooManyRequests: (detail: string) => new HttpProblem({ status: 429, title: 'Muitas tentativas', detail }),
+  /** Conta suspensa por falta de pagamento (seção 4.4). */
+  paymentRequired: (detail: string) => new HttpProblem({ status: 402, title: 'Pagamento pendente', detail }),
+  /** Dependência externa fora do ar (Asaas, por exemplo); o cliente pode tentar de novo. */
+  serviceUnavailable: (detail: string) => new HttpProblem({ status: 503, title: 'Serviço indisponível', detail }),
 };
 
 export interface ValidationIssue {
