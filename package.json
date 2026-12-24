@@ -18,7 +18,8 @@
     "test": "turbo run test",
     "test:integration": "turbo run test:integration --concurrency=1",
     "check:licenses": "node tools/license-check/src/cli.ts",
-    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm check:licenses"
+    "verify": "pnpm typecheck && pnpm lint && pnpm test && pnpm test:integration && pnpm build && pnpm check:licenses",
+    "e2e": "docker build -q -f infra/docker/node-app.Dockerfile --build-arg APP=engine -t argos-engine:dev . && turbo run build --filter=@argos/master && pnpm --filter @argos/e2e e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

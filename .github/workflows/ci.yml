@@ -74,6 +74,40 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
 
+  # Fluxo de ponta a ponta da Fase 2: master real + compose de dev + silo real criado pelo DockerLocalOrchestrator.
+  e2e:
+    name: E2E (cliente em cortesia → silo real → console)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Infra de dev (Postgres, Mailpit, Traefik, S3)
+        run: pnpm dev:infra
+
+      - name: Navegador do Playwright
+        run: pnpm --filter @argos/e2e exec playwright install --with-deps chromium
+
+      - name: E2E
+        run: pnpm e2e
+
+      - name: Trace do Playwright
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-trace
+          path: tools/e2e/test-results
+          retention-days: 7
+
   # Publicação no GHCR com tag de versão: habilitada na Fase 10 (docs/PLANO.md).
   publish:
     name: publicar imagens no GHCR

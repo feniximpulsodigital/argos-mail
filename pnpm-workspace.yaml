@@ -19,3 +19,8 @@ minimumReleaseAgeExclude:
 # O Astro traz o sharp como dependência opcional; ele embute libvips (LGPL-3.0), proibida pelo ADR-0008.
 overrides:
   '*>sharp:optional': '-'
+
+# O @tanstack/react-router oferece "skills" para agentes de IA; o build não precisa delas.
+permissions:
+  '@tanstack/react-router':
+    skills: false

@@ -1,0 +1,19 @@
+{
+  "name": "@argos/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@argos/config": "workspace:*",
+    "@playwright/test": "~1.66.0",
+    "@types/node": "~26.6.12",
+    "@types/pg": "^8.15.6",
+    "pg": "^8.23.1",
+    "typescript": "~6.0.3"
+  }
+}

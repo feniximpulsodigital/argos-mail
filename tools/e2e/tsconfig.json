@@ -1,0 +1,4 @@
+{
+  "extends": "@argos/config/tsconfig.node.json",
+  "include": ["src", "tests", "playwright.config.ts"]
+}
