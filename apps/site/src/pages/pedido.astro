@@ -1,0 +1,18 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Seu pedido" description="Acompanhe a criação da sua conta no Argos Mail." noindex>
+  <main class="section">
+    <div class="narrow">
+      <h1 id="order-title">Estamos preparando sua conta</h1>
+      <div id="order" aria-live="polite">
+        <p class="muted">Carregando o pedido…</p>
+      </div>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import '../scripts/order.ts';
+</script>

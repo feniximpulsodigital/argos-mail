@@ -1,0 +1,110 @@
+---
+import Base from '../layouts/Base.astro';
+
+const groups = [
+  {
+    title: 'Contatos, listas e segmentos',
+    items: [
+      'Importação por planilha (CSV) com mapeamento de colunas e de campos personalizados.',
+      'Listas com inscrição simples ou com confirmação por email (opt-in duplo).',
+      'Segmentos dinâmicos por campos, eventos, aberturas e cliques, atualizados sozinhos.',
+      'Descadastro em um clique e central de preferências para o contato escolher o que recebe.',
+    ],
+  },
+  {
+    title: 'Editor e templates',
+    items: [
+      'Editor visual de blocos que gera email responsivo, compatível com os principais leitores.',
+      'Personalização com variáveis e condições (nome, empresa, último pedido).',
+      'Pré-visualização em desktop e celular e envio de teste antes de disparar.',
+    ],
+  },
+  {
+    title: 'Campanhas',
+    items: [
+      'Envio imediato ou agendado, respeitando o limite do seu plano.',
+      'Teste A/B de assunto e conteúdo, com escolha automática da versão vencedora.',
+      'Relatórios de entregas, aberturas, cliques, descadastros e reclamações.',
+    ],
+  },
+  {
+    title: 'Automações',
+    items: [
+      'Jornadas com gatilhos por inscrição, evento personalizado, data ou mudança de segmento.',
+      'Esperas, condições, divisões e metas que tiram o contato da jornada quando ele converte.',
+    ],
+  },
+  {
+    title: 'Transacional e integrações',
+    items: [
+      'API REST documentada para enviar emails transacionais a partir de templates.',
+      'Webhooks de saída assinados para entregas, aberturas, cliques, bounces e descadastros.',
+      'Eventos personalizados enviados pelo seu sistema para alimentar automações e segmentos.',
+    ],
+  },
+  {
+    title: 'Configuração de envio sem complicação',
+    items: [
+      'Assistente que mostra exatamente quais registros DNS criar e confere se estão certos.',
+      'Autenticação SPF, DKIM e DMARC e tratamento automático de bounces e reclamações.',
+      'Infraestrutura da Amazon SES gerenciada por nós, com reputação isolada por cliente.',
+    ],
+  },
+  {
+    title: 'Inteligência artificial',
+    items: [
+      'Servidor MCP da sua conta para usar com Claude, ChatGPT, Gemini e outras IAs compatíveis.',
+      'Assistente embutido no console com a sua própria chave de API (você controla o custo).',
+      'Ações sensíveis, como enviar uma campanha, sempre pedem confirmação explícita.',
+    ],
+  },
+  {
+    title: 'Segurança e LGPD',
+    items: [
+      'Ambiente dedicado por cliente: aplicação e banco de dados próprios.',
+      'Senhas protegidas com argon2id, verificação em duas etapas e permissões por papel.',
+      'Exportação e exclusão de dados de contatos, registro de consentimento e DPA.',
+    ],
+  },
+];
+---
+
+<Base
+  title="Recursos"
+  description="Contatos, segmentos, editor visual, campanhas com teste A/B, automações, API transacional, webhooks e IA por MCP."
+>
+  <main>
+    <section class="hero">
+      <div class="container">
+        <span class="eyebrow">Recursos</span>
+        <h1>Uma plataforma completa de email</h1>
+        <p class="lead">Do primeiro contato importado à automação que vende sozinha. Veja o que vem em cada conta.</p>
+      </div>
+    </section>
+    <section class="section">
+      <div class="container grid">
+        {
+          groups.map((group) => (
+            <article class="card">
+              <h3>{group.title}</h3>
+              <ul>
+                {group.items.map((item) => (
+                  <li>{item}</li>
+                ))}
+              </ul>
+            </article>
+          ))
+        }
+      </div>
+    </section>
+    <section class="section">
+      <div class="container">
+        <div class="cta-band">
+          <h2>Compare os planos</h2>
+          <p>Os limites de contatos, emails e usuários mudam por plano. A IA vale em todos.</p>
+          <a class="button" href="/planos/">Ver planos e preços</a>
+        </div>
+      </div>
+    </section>
+  </main>
+</Base>

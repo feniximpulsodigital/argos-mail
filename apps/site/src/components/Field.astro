@@ -1,0 +1,31 @@
+---
+interface Props {
+  name: string;
+  label: string;
+  type?: 'text' | 'email' | 'tel';
+  autocomplete?: string;
+  inputmode?: 'text' | 'numeric' | 'email' | 'tel';
+  size?: 'full' | 'half' | 'third';
+  hint?: string;
+  maxlength?: number;
+  optional?: boolean;
+}
+
+const { name, label, type = 'text', autocomplete, inputmode, size = 'full', hint, maxlength, optional = false } = Astro.props;
+const describedBy = [hint ? `hint-${name}` : null, `err-${name}`].filter(Boolean).join(' ');
+---
+
+<div class={size === 'full' ? 'field' : `field ${size}`}>
+  <label for={name}>{label}{optional && <span class="muted"> (opcional)</span>}</label>
+  <input
+    id={name}
+    name={name}
+    type={type}
+    autocomplete={autocomplete}
+    inputmode={inputmode}
+    maxlength={maxlength}
+    aria-describedby={describedBy}
+  />
+  {hint && <p class="hint" id={`hint-${name}`}>{hint}</p>}
+  <p class="error" id={`err-${name}`} role="alert" hidden></p>
+</div>

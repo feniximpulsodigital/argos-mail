@@ -1,0 +1,169 @@
+---
+import Field from '../components/Field.astro';
+import Base from '../layouts/Base.astro';
+import { UFS } from '../lib/checkout.ts';
+import { SILO_DOMAIN, TURNSTILE_SITE_KEY } from '../lib/config.ts';
+---
+
+<Base title="Assinar" description="Contrate o Argos Mail em poucos minutos." noindex>
+  <main class="section">
+    <div class="container">
+      <h1>Assine o Argos Mail</h1>
+      <ol class="stepper" aria-label="Etapas">
+        <li data-step-label="1" aria-current="step">1. Plano</li>
+        <li data-step-label="2">2. Empresa</li>
+        <li data-step-label="3">3. Conta</li>
+      </ol>
+
+      <div class="checkout">
+        <form id="checkout" novalidate data-turnstile-site-key={TURNSTILE_SITE_KEY}>
+          <p id="form-error" class="notice error" role="alert" hidden></p>
+
+          <fieldset data-step="1">
+            <legend>Plano e ciclo de cobrança</legend>
+            <div id="plan-options" class="choice-list" role="radiogroup" aria-label="Plano">
+              <p class="muted">Carregando os planos…</p>
+            </div>
+            <p class="error" id="err-plan" role="alert" hidden></p>
+            <h3>Ciclo</h3>
+            <div class="choice-list" role="radiogroup" aria-label="Ciclo">
+              <label class="choice">
+                <input type="radio" name="cycle" value="monthly" checked />
+                <span><strong>Mensal</strong><span class="muted">Sem fidelidade.</span></span>
+              </label>
+              <label class="choice">
+                <input type="radio" name="cycle" value="yearly" />
+                <span><strong>Anual</strong><span class="muted" id="yearly-savings">Pague uma vez por ano, com desconto.</span></span>
+              </label>
+            </div>
+            <div class="form-actions" style="margin-top: 1.5rem">
+              <span></span>
+              <button type="button" class="button" data-next="2">Continuar</button>
+            </div>
+          </fieldset>
+
+          <fieldset data-step="2" hidden>
+            <legend>Dados da empresa</legend>
+            <div class="fields">
+              <Field
+                name="document"
+                label="CNPJ ou CPF"
+                autocomplete="off"
+                maxlength={18}
+                hint="Usamos para a nota fiscal e a cobrança."
+              />
+              <Field name="legal_name" label="Razão social ou nome completo" autocomplete="organization" maxlength={200} />
+              <Field name="display_name" label="Nome fantasia" autocomplete="organization" maxlength={120} optional />
+              <Field name="municipal_registration" label="Inscrição municipal" size="half" maxlength={30} optional />
+              <Field
+                name="postal_code"
+                label="CEP"
+                size="half"
+                inputmode="numeric"
+                autocomplete="postal-code"
+                maxlength={9}
+                hint="Preenchemos o endereço para você."
+              />
+              <Field name="street" label="Logradouro" size="half" autocomplete="address-line1" maxlength={200} />
+              <Field name="number" label="Número" size="third" maxlength={20} />
+              <Field name="complement" label="Complemento" size="third" autocomplete="address-line2" maxlength={100} optional />
+              <Field name="district" label="Bairro" size="half" maxlength={100} />
+              <Field name="city" label="Cidade" size="half" autocomplete="address-level2" maxlength={100} />
+              <div class="field third">
+                <label for="state">UF</label>
+                <select id="state" name="state" autocomplete="address-level1" aria-describedby="err-state">
+                  <option value="">—</option>
+                  {UFS.map((uf) => <option value={uf}>{uf}</option>)}
+                </select>
+                <p class="error" id="err-state" role="alert" hidden></p>
+              </div>
+              <Field name="contact_name" label="Nome do responsável" autocomplete="name" maxlength={120} />
+              <Field
+                name="contact_email"
+                label="Email do responsável"
+                type="email"
+                autocomplete="email"
+                hint="O acesso à conta chega neste email."
+              />
+              <Field
+                name="billing_email"
+                label="Email financeiro"
+                type="email"
+                size="half"
+                optional
+                hint="Recebe faturas e notas. Em branco, usamos o do responsável."
+              />
+              <Field name="phone" label="Telefone" type="tel" size="half" autocomplete="tel" maxlength={30} optional />
+            </div>
+            <div class="form-actions" style="margin-top: 1.5rem">
+              <button type="button" class="button secondary" data-back="1">Voltar</button>
+              <button type="button" class="button" data-next="3">Continuar</button>
+            </div>
+          </fieldset>
+
+          <fieldset data-step="3" hidden>
+            <legend>Sua conta</legend>
+            <div class="fields">
+              <div class="field">
+                <label for="slug">Subdomínio da conta</label>
+                <div class="slug-input">
+                  <input
+                    id="slug"
+                    name="slug"
+                    maxlength="32"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="hint-slug err-slug ok-slug"
+                  />
+                  <span>.{SILO_DOMAIN}</span>
+                </div>
+                <p class="hint" id="hint-slug">Letras minúsculas, números e hífen. É o endereço do seu console.</p>
+                <p class="ok" id="ok-slug" aria-live="polite" hidden></p>
+                <p class="error" id="err-slug" role="alert" hidden></p>
+              </div>
+              <div class="field">
+                <label class="choice">
+                  <input type="checkbox" id="accept_terms" name="accept_terms" aria-describedby="err-accept_terms" />
+                  <span>
+                    Li e aceito os <a href="/termos/" target="_blank">Termos de uso</a>, a
+                    <a href="/privacidade/" target="_blank">Política de privacidade</a> e o
+                    <a href="/dpa/" target="_blank">DPA</a>.
+                  </span>
+                </label>
+                <p class="error" id="err-accept_terms" role="alert" hidden></p>
+              </div>
+              <div class="field">
+                <div id="captcha"></div>
+                <p class="error" id="err-captcha" role="alert" hidden></p>
+              </div>
+            </div>
+            <div class="form-actions" style="margin-top: 1.5rem">
+              <button type="button" class="button secondary" data-back="2">Voltar</button>
+              <button type="submit" class="button" id="submit">Ir para o pagamento</button>
+            </div>
+            <p class="muted" style="margin-top: 1rem">
+              Você paga na página segura do Asaas, por PIX, boleto ou cartão. Não guardamos dados de cartão.
+            </p>
+          </fieldset>
+        </form>
+
+        <aside class="card summary" aria-label="Resumo do pedido">
+          <h2 style="margin-top: 0; font-size: 1.15rem">Resumo</h2>
+          <dl>
+            <dt>Plano</dt>
+            <dd id="summary-plan">—</dd>
+            <dt>Ciclo</dt>
+            <dd id="summary-cycle">Mensal</dd>
+            <dt>Valor</dt>
+            <dd id="summary-price">—</dd>
+          </dl>
+          <p class="muted" id="summary-trial" hidden></p>
+        </aside>
+      </div>
+    </div>
+  </main>
+</Base>
+
+<script>
+  import '../scripts/checkout.ts';
+</script>

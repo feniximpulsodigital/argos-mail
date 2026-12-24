@@ -1,0 +1,50 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { LEGAL } from '../lib/config.ts';
+---
+
+<Legal
+  title="Acordo de tratamento de dados (DPA)"
+  description="Como o Argos Mail trata, como operador, os dados dos contatos dos clientes, conforme a LGPD."
+>
+  <p>
+    Este acordo faz parte dos <a href="/termos/">Termos de uso</a> e regula o tratamento de dados pessoais que o Cliente
+    (controlador) confia ao {LEGAL.company} (operador) ao usar a plataforma.
+  </p>
+
+  <h2>1. Objeto</h2>
+  <p>
+    O operador trata os dados dos contatos do Cliente (como nome, email, campos personalizados e histórico de
+    interações) apenas para armazenar, segmentar e enviar as mensagens que o Cliente configurar, e para gerar os
+    relatórios correspondentes.
+  </p>
+
+  <h2>2. Obrigações do operador</h2>
+  <ul>
+    <li>tratar os dados só conforme as instruções do Cliente, registradas na configuração da conta;</li>
+    <li>manter ambiente dedicado por Cliente, criptografia de segredos, controle de acesso e backups;</li>
+    <li>garantir sigilo das pessoas autorizadas a acessar os dados;</li>
+    <li>comunicar ao Cliente, sem demora injustificada, incidente de segurança que possa afetar os dados;</li>
+    <li>ajudar o Cliente a atender pedidos de titulares (exportação e exclusão de contatos estão no console);</li>
+    <li>ao fim do contrato, permitir a exportação e depois eliminar os dados, salvo obrigação legal de guarda.</li>
+  </ul>
+
+  <h2>3. Obrigações do Cliente</h2>
+  <ul>
+    <li>ter base legal para cada contato (em regra, consentimento para email marketing);</li>
+    <li>informar aos titulares como seus dados são usados e honrar descadastros;</li>
+    <li>não cadastrar dados sensíveis sem necessidade e base legal adequada.</li>
+  </ul>
+
+  <h2>4. Suboperadores</h2>
+  <p>
+    O Cliente autoriza o uso de: Amazon Web Services (envio de email), provedores de hospedagem dos servidores e
+    Cloudflare (rede e DNS). Mudanças relevantes nessa lista serão avisadas com antecedência.
+  </p>
+
+  <h2>5. Transferência internacional</h2>
+  <p>Quando houver, seguirá as hipóteses do art. 33 da LGPD e as regulamentações da ANPD.</p>
+
+  <h2>6. Contato</h2>
+  <p>Encarregado de dados: <a href={`mailto:${LEGAL.dpoEmail}`}>{LEGAL.dpoEmail}</a>.</p>
+</Legal>

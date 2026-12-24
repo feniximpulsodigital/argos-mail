@@ -1,0 +1,62 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { LEGAL } from '../lib/config.ts';
+---
+
+<Legal title="Política de privacidade" description="Como o Argos Mail trata dados pessoais, conforme a LGPD.">
+  <h2>1. Quem é o controlador</h2>
+  <p>
+    {LEGAL.company} ({LEGAL.document}) é o controlador dos dados pessoais de quem visita este site e de quem contrata ou
+    usa a plataforma. Encarregado de dados (DPO): <a href={`mailto:${LEGAL.dpoEmail}`}>{LEGAL.dpoEmail}</a>.
+  </p>
+  <p>
+    Os dados dos contatos que nossos clientes cadastram na plataforma são tratados por nós como operador, conforme o
+    <a href="/dpa/">DPA</a>. Para esses dados, procure diretamente a empresa que enviou o email.
+  </p>
+
+  <h2>2. Quais dados tratamos e para quê</h2>
+  <ul>
+    <li>
+      <strong>Contratação:</strong> razão social ou nome, CNPJ ou CPF, endereço, nome, email e telefone do responsável,
+      para criar a conta, cobrar e emitir a nota fiscal (execução de contrato e obrigação legal).
+    </li>
+    <li>
+      <strong>Uso da plataforma:</strong> dados de acesso dos usuários, registros de atividade e de segurança, para operar,
+      proteger e dar suporte (execução de contrato e legítimo interesse).
+    </li>
+    <li>
+      <strong>Site:</strong> dados técnicos da visita e a verificação anti-robô do Cloudflare Turnstile no checkout, para
+      prevenir fraude e abuso (legítimo interesse). Não usamos cookies de publicidade.
+    </li>
+  </ul>
+
+  <h2>3. Com quem compartilhamos</h2>
+  <ul>
+    <li>Asaas, para cobrança e emissão de nota fiscal;</li>
+    <li>Amazon Web Services, para o envio dos emails;</li>
+    <li>Cloudflare, para DNS, proteção e verificação anti-robô;</li>
+    <li>provedores de hospedagem dos nossos servidores;</li>
+    <li>autoridades, quando a lei exigir.</li>
+  </ul>
+  <p>Alguns desses fornecedores podem tratar dados fora do Brasil, com as salvaguardas exigidas pela LGPD.</p>
+
+  <h2>4. Por quanto tempo guardamos</h2>
+  <p>
+    Enquanto a conta estiver ativa e, depois, pelo prazo exigido por obrigações legais e fiscais (por exemplo, dados de
+    faturamento por 5 anos). Dados de contas canceladas são excluídos após o período de exportação.
+  </p>
+
+  <h2>5. Segurança</h2>
+  <p>
+    Cada cliente tem ambiente e banco de dados dedicados, com criptografia de segredos, senhas protegidas com argon2id,
+    verificação em duas etapas, controle de acesso por papel, backups e monitoramento.
+  </p>
+
+  <h2>6. Seus direitos</h2>
+  <p>
+    Você pode pedir confirmação do tratamento, acesso, correção, anonimização, portabilidade, eliminação e informações
+    sobre compartilhamento, além de revogar consentimentos. Escreva para
+    <a href={`mailto:${LEGAL.dpoEmail}`}>{LEGAL.dpoEmail}</a>; respondemos em até 15 dias. Você também pode procurar a
+    Autoridade Nacional de Proteção de Dados (ANPD).
+  </p>
+</Legal>

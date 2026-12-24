@@ -1,13 +1,97 @@
 ---
 import Base from '../layouts/Base.astro';
+
+const highlights = [
+  {
+    title: 'Envio que chega na caixa de entrada',
+    text: 'Usamos a infraestrutura da Amazon SES e cuidamos da reputação por você. Você só aponta o DNS do seu domínio, com um passo a passo em português.',
+  },
+  {
+    title: 'Campanhas e automações',
+    text: 'Monte jornadas de boas-vindas, recuperação e aniversário, e campanhas com teste A/B. Tudo com editor visual de blocos.',
+  },
+  {
+    title: 'Transacional por API',
+    text: 'Confirmações de pedido, recuperação de senha e notificações por uma API REST simples, com templates e logs de cada mensagem.',
+  },
+  {
+    title: 'IA que trabalha na sua conta',
+    text: 'Conecte o Claude, o ChatGPT ou o Gemini por MCP, ou use o assistente embutido com a sua própria chave. Ações sensíveis pedem a sua confirmação.',
+  },
+  {
+    title: 'Ambiente só seu',
+    text: 'Cada cliente tem servidor de aplicação e banco de dados dedicados, com chave de criptografia própria. Seus dados não dividem tabela com ninguém.',
+  },
+  {
+    title: 'Feito para a LGPD',
+    text: 'Consentimento, descadastro em um clique, exportação e exclusão de dados do contato, e DPA pronto para assinar.',
+  },
+];
 ---
 
 <Base
   title="Argos Mail"
-  description="Email marketing e transacional para empresas, com envio gerenciado e integração com IA."
+  description="Email marketing e transacional para empresas brasileiras: envio gerenciado, automações, API e IA com a sua própria chave."
 >
   <main>
-    <h1>Argos Mail</h1>
-    <p>Site em construção.</p>
+    <section class="hero">
+      <div class="container">
+        <span class="eyebrow">Email marketing e transacional</span>
+        <h1>Seus emails, do jeito certo, sem dor de cabeça técnica.</h1>
+        <p class="lead">
+          Campanhas, automações e mensagens transacionais numa plataforma brasileira, com envio gerenciado, ambiente
+          dedicado para a sua empresa e cobrança em reais por PIX, boleto ou cartão.
+        </p>
+        <div class="actions">
+          <a class="button" href="/planos/">Ver planos e preços</a>
+          <a class="button secondary" href="/recursos/">Conhecer os recursos</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section soft">
+      <div class="container">
+        <h2>Tudo o que a sua empresa precisa para falar por email</h2>
+        <p class="intro">Sem instalar nada e sem precisar entender de servidores de email.</p>
+        <div class="grid">
+          {
+            highlights.map((item) => (
+              <article class="card">
+                <h3>{item.title}</h3>
+                <p>{item.text}</p>
+              </article>
+            ))
+          }
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>Como começar</h2>
+        <ol class="steps">
+          <li><strong>Escolha o plano</strong><p class="muted">Mensal ou anual, sem fidelidade no mensal.</p></li>
+          <li>
+            <strong>Informe os dados da empresa</strong><p class="muted">CNPJ ou CPF, endereço e o subdomínio da conta.</p>
+          </li>
+          <li>
+            <strong>Pague no Asaas</strong><p class="muted">PIX, boleto ou cartão. A nota fiscal sai automaticamente.</p>
+          </li>
+          <li>
+            <strong>Comece a enviar</strong><p class="muted">Sua conta fica pronta em minutos e o acesso chega por email.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="cta-band">
+          <h2>Pronto para profissionalizar o seu email?</h2>
+          <p>Planos a partir de R$ 147 por mês, com nota fiscal e suporte em português.</p>
+          <a class="button" href="/planos/">Escolher meu plano</a>
+        </div>
+      </div>
+    </section>
   </main>
 </Base>

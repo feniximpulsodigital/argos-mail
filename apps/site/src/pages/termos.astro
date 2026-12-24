@@ -1,0 +1,88 @@
+---
+import Legal from '../layouts/Legal.astro';
+import { CONTACT_EMAIL, LEGAL } from '../lib/config.ts';
+---
+
+<Legal title="Termos de uso" description="Condições de contratação e uso da plataforma Argos Mail.">
+  <h2>1. Quem somos e o que estes termos cobrem</h2>
+  <p>
+    O Argos Mail é uma plataforma de email marketing e transacional oferecida por {LEGAL.company} ({LEGAL.document}),
+    com sede em {LEGAL.address}. Estes termos valem para quem contrata um plano (o "Cliente") e para as pessoas que o
+    Cliente autoriza a usar a conta.
+  </p>
+
+  <h2>2. Contratação, teste e pagamento</h2>
+  <ul>
+    <li>
+      A assinatura é mensal ou anual, cobrada em reais por meio do Asaas (PIX, boleto ou cartão). A nota fiscal de
+      serviço é emitida a cada pagamento.
+    </li>
+    <li>Quando o plano tiver dias de teste, a primeira cobrança vence ao fim do teste.</li>
+    <li>
+      Na troca para um plano maior, cobramos a diferença proporcional aos dias restantes do ciclo; na troca para um
+      plano menor, o crédito proporcional é descontado das próximas faturas.
+    </li>
+    <li>
+      Uso acima dos limites do plano pode ser cobrado como excedente, nos valores mostrados na página de planos, ou
+      bloqueado, quando o plano não tiver excedente.
+    </li>
+  </ul>
+
+  <h2>3. Atraso e suspensão</h2>
+  <p>
+    Se uma fatura vencer sem pagamento, a conta pode ser suspensa: o envio e o acesso às funções param, mas os dados são
+    mantidos. O pagamento confirmado reativa a conta automaticamente. Contas suspensas por longo período podem ser
+    canceladas, com aviso prévio por email.
+  </p>
+
+  <h2>4. Uso aceitável</h2>
+  <p>O Cliente se compromete a:</p>
+  <ul>
+    <li>enviar emails apenas a pessoas que consentiram em recebê-los ou com quem tem relação legítima;</li>
+    <li>não usar listas compradas, alugadas ou obtidas sem consentimento;</li>
+    <li>manter o descadastro funcionando em todas as mensagens de marketing e respeitá-lo imediatamente;</li>
+    <li>
+      não enviar conteúdo ilegal, enganoso, fraudulento (incluindo phishing), malware ou que viole direitos de
+      terceiros.
+    </li>
+  </ul>
+  <p>
+    Para proteger a reputação de envio de todos os clientes, podemos pausar envios com taxa anormal de bounces ou
+    reclamações, avisando o Cliente e ajudando a corrigir a causa.
+  </p>
+
+  <h2>5. Inteligência artificial</h2>
+  <p>
+    Os recursos de IA usam a chave de API que o próprio Cliente cadastra junto ao provedor escolhido. O custo desse uso é
+    cobrado diretamente pelo provedor. O Cliente é responsável pelas ações que autorizar; ações sensíveis sempre pedem
+    confirmação explícita.
+  </p>
+
+  <h2>6. Dados e privacidade</h2>
+  <p>
+    O Cliente é o controlador dos dados dos seus contatos; o Argos Mail atua como operador, nos termos do
+    <a href="/dpa/">Acordo de Tratamento de Dados (DPA)</a>. O tratamento dos dados do próprio Cliente está na
+    <a href="/privacidade/">Política de Privacidade</a>.
+  </p>
+
+  <h2>7. Disponibilidade e responsabilidade</h2>
+  <p>
+    Trabalhamos para manter a plataforma disponível e segura, com backups e monitoramento contínuos, mas não garantimos
+    funcionamento ininterrupto. Nossa responsabilidade total fica limitada ao valor pago pelo Cliente nos 12 meses
+    anteriores ao evento, exceto nos casos em que a lei não permite essa limitação.
+  </p>
+
+  <h2>8. Cancelamento</h2>
+  <p>
+    O Cliente pode cancelar a qualquer momento. No plano mensal não há multa; o acesso continua até o fim do ciclo já
+    pago. Antes da exclusão definitiva, o Cliente pode exportar seus dados.
+  </p>
+
+  <h2>9. Alterações e foro</h2>
+  <p>
+    Podemos atualizar estes termos com aviso por email com pelo menos 30 dias de antecedência quando houver mudança
+    relevante. Fica eleito o foro da comarca da sede do Argos Mail, salvo disposição legal em contrário.
+  </p>
+
+  <p>Dúvidas: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.</p>
+</Legal>

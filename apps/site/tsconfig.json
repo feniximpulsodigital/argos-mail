@@ -1,5 +1,8 @@
 {
   "extends": "astro/tsconfigs/strictest",
+  "compilerOptions": {
+    "customConditions": ["@argos/source"]
+  },
   "include": [".astro/types.d.ts", "src", "astro.config.mjs", "vitest.config.ts"],
   "exclude": ["dist"]
 }

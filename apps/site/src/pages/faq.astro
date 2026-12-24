@@ -1,0 +1,69 @@
+---
+import Base from '../layouts/Base.astro';
+import { CONTACT_EMAIL } from '../lib/config.ts';
+
+const questions = [
+  {
+    q: 'Preciso de conhecimento técnico para usar?',
+    a: 'Não. O único passo técnico é criar alguns registros no DNS do seu domínio, e o console mostra exatamente o que copiar e colar, conferindo em seguida se ficou certo.',
+  },
+  {
+    q: 'Quais formas de pagamento vocês aceitam?',
+    a: 'PIX, boleto e cartão de crédito, pela página de pagamento do Asaas. Os dados do cartão nunca passam pelos nossos servidores.',
+  },
+  {
+    q: 'Vocês emitem nota fiscal?',
+    a: 'Sim. A NFS-e é emitida automaticamente a cada pagamento confirmado e enviada para o email financeiro cadastrado.',
+  },
+  {
+    q: 'Quanto tempo leva para a conta ficar pronta?',
+    a: 'Poucos minutos depois da confirmação do pagamento. Com PIX, a confirmação é quase imediata; boleto pode levar até 3 dias úteis.',
+  },
+  {
+    q: 'O que acontece se eu passar do limite do plano?',
+    a: 'Avisamos quando você chega a 80% e a 100%. Nos planos com excedente, o que passar é cobrado por mil emails ou por mil contatos, no fechamento do mês. Você também pode trocar de plano a qualquer momento, com cobrança proporcional.',
+  },
+  {
+    q: 'Posso trocar de plano ou cancelar?',
+    a: 'Pode. Na troca para um plano maior, cobramos só a diferença proporcional aos dias restantes do ciclo. No plano menor, o crédito é descontado da próxima fatura. No mensal não há fidelidade.',
+  },
+  {
+    q: 'E se uma fatura atrasar?',
+    a: 'A conta fica suspensa até o pagamento: o envio para, mas seus dados ficam guardados. Assim que o pagamento é confirmado, tudo volta a funcionar automaticamente.',
+  },
+  {
+    q: 'Como funciona a IA? Preciso pagar à parte?',
+    a: 'A IA usa a sua própria chave do provedor (Anthropic, OpenAI, Google ou outro compatível). Não vendemos créditos de IA: você paga direto ao provedor o que usar. Vale em todos os planos.',
+  },
+  {
+    q: 'Meus dados ficam misturados com os de outros clientes?',
+    a: 'Não. Cada cliente tem aplicação e banco de dados dedicados, com chave de criptografia própria.',
+  },
+  {
+    q: 'Posso importar meus contatos de outra ferramenta?',
+    a: 'Sim, por planilha CSV. Importe apenas contatos que deram consentimento para receber seus emails: é o que a LGPD exige e o que mantém sua reputação de envio saudável.',
+  },
+];
+---
+
+<Base
+  title="Dúvidas frequentes"
+  description="Pagamento, nota fiscal, limites, troca de plano, IA e segurança dos dados no Argos Mail."
+>
+  <main class="section">
+    <div class="narrow">
+      <h1>Dúvidas frequentes</h1>
+      {
+        questions.map((item) => (
+          <details>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))
+      }
+      <p class="muted" style="margin-top: 2rem">
+        Não achou a resposta? Escreva para <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
+    </div>
+  </main>
+</Base>

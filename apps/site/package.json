@@ -12,6 +12,9 @@
     "test": "vitest run",
     "test:integration": "vitest run --mode integration"
   },
+  "dependencies": {
+    "@argos/shared": "workspace:*"
+  },
   "devDependencies": {
     "@argos/config": "workspace:*",
     "@astrojs/check": "^0.9.12",

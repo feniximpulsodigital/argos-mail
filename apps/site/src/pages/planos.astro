@@ -1,0 +1,47 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base
+  title="Planos e preços"
+  description="Planos mensais e anuais do Argos Mail, com envio gerenciado, automações, API e IA. Pague por PIX, boleto ou cartão."
+>
+  <main>
+    <section class="hero">
+      <div class="container">
+        <span class="eyebrow">Planos e preços</span>
+        <h1>Escolha o plano do tamanho da sua operação</h1>
+        <p class="lead">Preço em reais, nota fiscal automática e troca de plano quando quiser, com cobrança proporcional.</p>
+        <div class="cycle-toggle" role="group" aria-label="Ciclo de cobrança">
+          <button type="button" data-cycle="monthly" aria-pressed="true">Mensal</button>
+          <button type="button" data-cycle="yearly" aria-pressed="false">Anual</button>
+        </div>
+      </div>
+    </section>
+    <section class="container">
+      <div id="plan-list" class="plans" aria-live="polite">
+        <p class="muted">Carregando os planos…</p>
+      </div>
+      <noscript>
+        <p class="notice">Ative o JavaScript para ver os planos ou escreva para contato@argosmail.com.br.</p>
+      </noscript>
+    </section>
+    <section class="section">
+      <div id="plan-compare" class="container"></div>
+    </section>
+    <section class="section">
+      <div class="narrow">
+        <h2>Bom saber</h2>
+        <ul>
+          <li>A IA (servidor MCP e assistente no console) vale em todos os planos, com a sua própria chave.</li>
+          <li>No anual você paga uma vez por ano, com desconto. No mensal não há fidelidade.</li>
+          <li>Passou do limite? Avisamos em 80% e 100%, e o excedente, quando o plano tiver, é cobrado no mês seguinte.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</Base>
+
+<script>
+  import '../scripts/plans.ts';
+</script>

@@ -1,13 +1,25 @@
 ---
+import '../styles/global.css';
+import { CONTACT_EMAIL } from '../lib/config.ts';
 import { buildSeo } from '../seo.ts';
 
 interface Props {
   title: string;
   description: string;
+  /** Páginas de fluxo (checkout, pedido) não devem ser indexadas. */
+  noindex?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, noindex = false } = Astro.props;
 const seo = buildSeo({ title, description, path: Astro.url.pathname });
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+const nav = [
+  { href: '/recursos/', label: 'Recursos' },
+  { href: '/planos/', label: 'Planos e preços' },
+  { href: '/faq/', label: 'Dúvidas' },
+  { href: '/contato/', label: 'Contato' },
+];
+const year = new Date().getFullYear();
 ---
 
 <!doctype html>
@@ -19,9 +31,41 @@ const seo = buildSeo({ title, description, path: Astro.url.pathname });
     <meta name="description" content={seo.description} />
     <link rel="canonical" href={seo.canonical} />
     <link rel="sitemap" href="/sitemap-index.xml" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {noindex && <meta name="robots" content="noindex" />}
     {Object.entries(seo.openGraph).map(([property, content]) => <meta property={property} content={content} />)}
+    <meta name="twitter:card" content="summary" />
   </head>
   <body>
+    <header class="site-header">
+      <div class="container">
+        <a class="logo" href="/"><span class="logo-mark" aria-hidden="true"></span>Argos Mail</a>
+        <nav class="site-nav" aria-label="Principal">
+          {
+            nav.map((item) => (
+              <a href={item.href} aria-current={path === item.href.replace(/\/$/, '') ? 'page' : undefined}>
+                {item.label}
+              </a>
+            ))
+          }
+          <a class="button small" href="/assinar/">Assinar</a>
+        </nav>
+      </div>
+    </header>
     <slot />
+    <footer class="site-footer">
+      <div class="container">
+        <div>
+          <strong>Argos Mail</strong>
+          <p>Email marketing e transacional com envio gerenciado.<br />© {year} Argos Mail.</p>
+        </div>
+        <nav aria-label="Institucional">
+          <a href="/termos/">Termos de uso</a>
+          <a href="/privacidade/">Privacidade</a>
+          <a href="/dpa/">DPA (LGPD)</a>
+          <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+        </nav>
+      </div>
+    </footer>
   </body>
 </html>

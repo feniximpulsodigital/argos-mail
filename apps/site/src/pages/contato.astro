@@ -1,0 +1,30 @@
+---
+import Base from '../layouts/Base.astro';
+import { CONTACT_EMAIL } from '../lib/config.ts';
+---
+
+<Base title="Contato" description="Fale com a equipe do Argos Mail: vendas, suporte e privacidade.">
+  <main class="section">
+    <div class="narrow">
+      <h1>Fale com a gente</h1>
+      <p class="muted">Respondemos em até 1 dia útil.</p>
+      <div class="grid">
+        <article class="card">
+          <h3>Vendas e dúvidas</h3>
+          <p>Quer ajuda para escolher o plano ou precisa de um volume maior?</p>
+          <p><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
+        </article>
+        <article class="card">
+          <h3>Suporte</h3>
+          <p>Já é cliente? Abra um chamado pelo console da sua conta ou escreva para</p>
+          <p><a href="mailto:suporte@argosmail.com.br">suporte@argosmail.com.br</a></p>
+        </article>
+        <article class="card">
+          <h3>Privacidade (LGPD)</h3>
+          <p>Pedidos de titulares e assuntos de proteção de dados:</p>
+          <p><a href="mailto:privacidade@argosmail.com.br">privacidade@argosmail.com.br</a></p>
+        </article>
+      </div>
+    </div>
+  </main>
+</Base>
