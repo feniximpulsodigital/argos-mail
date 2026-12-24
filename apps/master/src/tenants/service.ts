@@ -9,7 +9,7 @@ import { validateSlug, type SlugProblem } from '@argos/shared/slugs';
 import { problems } from '@argos/server-kit';
 import { and, desc, eq, ilike, lt, or, type SQL } from 'drizzle-orm';
 import { recordAudit, requirePermission } from '../audit/service.ts';
-import { actorUserId, type Actor } from '../auth/permissions.ts';
+import { actorUserId, systemActor, type Actor } from '../auth/permissions.ts';
 import type { Database, DbExecutor } from '../db/client.ts';
 import { plans, silos, tenantEvents, tenants, type PostalAddress } from '../db/schema.ts';
 import { currentPriceVersion } from '../plans/service.ts';
@@ -61,6 +61,18 @@ function normalizedDocument(input: string): { type: 'cpf' | 'cnpj'; value: strin
   return { type: result.type, value: result.value };
 }
 
+export type SuspensionCause = 'billing' | 'courtesy' | 'manual';
+
+/**
+ * Reações da cobrança às mudanças do tenant (Fase 3): criar a assinatura, ajustar o valor, sincronizar
+ * a suspensão no engine. Rodam depois do commit; uma falha aqui não desfaz a mudança do tenant.
+ */
+export interface TenantHooks {
+  afterCreate(actor: Actor, tenant: TenantRow): Promise<void>;
+  afterBillingChange(actor: Actor, tenant: TenantRow, previous: TenantRow): Promise<void>;
+  afterTransition(actor: Actor, tenant: TenantRow, from: TenantStatus): Promise<void>;
+}
+
 export interface TenantsServiceDeps {
   db: Database;
   clock: Clock;
@@ -68,11 +80,23 @@ export interface TenantsServiceDeps {
   requestProvisioning: (tenantId: string) => Promise<void>;
 }
 
+export interface TransitionOptions {
+  /** Motivo da suspensão (padrão: `manual`). */
+  cause?: SuspensionCause;
+  /** Pula a checagem de permissão (ações do sistema dentro de outro fluxo já autorizado). */
+  skipPermission?: boolean;
+}
+
 export class TenantsService {
   readonly #deps: TenantsServiceDeps;
+  #hooks: TenantHooks | null = null;
 
   constructor(deps: TenantsServiceDeps) {
     this.#deps = deps;
+  }
+
+  setHooks(hooks: TenantHooks): void {
+    this.#hooks = hooks;
   }
 
   async checkSlug(input: string, executor: DbExecutor = this.#deps.db): Promise<SlugAvailability> {
@@ -138,20 +162,47 @@ export class TenantsService {
    * modos o tenant aguarda o primeiro pagamento (Asaas, Fase 3).
    */
   async create(actor: Actor, input: CreateTenantInput): Promise<TenantRow> {
+    await requirePermission(this.#deps.db, actor, 'tenants.write', {
+      action: 'tenants.create',
+      details: { slug: input.slug },
+    });
+    return this.#create(actor, input, { origin: 'manual', checkoutTokenHash: null });
+  }
+
+  /**
+   * Compra pelo site (seção 3.2): sempre no modo padrão. Com teste grátis o silo sobe na hora e a
+   * primeira cobrança vence no fim do teste; sem teste, aguarda o primeiro pagamento.
+   */
+  async createFromCheckout(input: CreateTenantInput, checkoutTokenHash: string): Promise<TenantRow> {
+    return this.#create(
+      systemActor('checkout'),
+      { ...input, billing: { mode: 'standard' } },
+      { origin: 'checkout', checkoutTokenHash },
+    );
+  }
+
+  async #create(
+    actor: Actor,
+    input: CreateTenantInput,
+    options: { origin: 'manual' | 'checkout'; checkoutTokenHash: string | null },
+  ): Promise<TenantRow> {
     const { db } = this.#deps;
-    await requirePermission(db, actor, 'tenants.write', { action: 'tenants.create', details: { slug: input.slug } });
     if (input.billing.mode !== 'standard' && !input.billing_reason) {
       throw problems.unprocessable('Informe o motivo do modo de cobrança.', [
         { path: 'billing_reason', message: 'obrigatório quando o modo não é o padrão' },
       ]);
     }
     const document = normalizedDocument(input.document);
-    const status: TenantStatus = input.billing.mode === 'courtesy' ? 'provisioning' : 'pending_payment';
 
     const tenant = await db.transaction(async (tx) => {
       const slug = await this.checkSlug(input.slug, tx);
       if (!slug.available) throw problems.unprocessable(slug.reason, [{ path: 'slug', message: slug.reason }]);
-      const { price } = await currentPriceVersion(tx, input.plan_id);
+      const { plan, price } = await currentPriceVersion(tx, input.plan_id);
+      if (options.origin === 'checkout' && (plan.visibility !== 'public' || plan.status !== 'active')) {
+        throw problems.unprocessable('Plano indisponível para compra.', [{ path: 'plan_id', message: 'indisponível' }]);
+      }
+      const status: TenantStatus =
+        input.billing.mode === 'courtesy' || plan.trialDays > 0 ? 'provisioning' : 'pending_payment';
       const id = uuidv7();
       const [row] = await tx
         .insert(tenants)
@@ -174,15 +225,23 @@ export class TenantsService {
           billingCycle: input.billing_cycle,
           ...billingColumns(input.billing),
           status,
-          origin: 'manual',
+          origin: options.origin,
+          checkoutTokenHash: options.checkoutTokenHash,
+          createdAt: this.#deps.clock.now(),
+          updatedAt: this.#deps.clock.now(),
           createdByUserId: actorUserId(actor),
         })
         .onConflictDoNothing({ target: tenants.slug })
         .returning();
       if (!row) throw problems.conflict('Este subdomínio acabou de ser usado por outro cliente.');
 
-      const reason = input.billing_reason ?? 'Cadastro manual';
-      await this.#event(tx, actor, id, { kind: 'status_change', toStatus: status, reason, data: { origin: 'manual' } });
+      const reason = input.billing_reason ?? (options.origin === 'checkout' ? 'Compra pelo site' : 'Cadastro manual');
+      await this.#event(tx, actor, id, {
+        kind: 'status_change',
+        toStatus: status,
+        reason,
+        data: { origin: options.origin },
+      });
       if (input.billing.mode !== 'standard') {
         await this.#event(tx, actor, id, { kind: 'billing_mode_change', reason, data: { billing: input.billing } });
       }
@@ -195,7 +254,8 @@ export class TenantsService {
       return row;
     });
 
-    if (status === 'provisioning') await this.#deps.requestProvisioning(tenant.id);
+    if (tenant.status === 'provisioning') await this.#deps.requestProvisioning(tenant.id);
+    await this.#hooks?.afterCreate(actor, tenant);
     return tenant;
   }
 
@@ -242,11 +302,11 @@ export class TenantsService {
       targetType: 'tenant',
       targetId: id,
     });
-    return db.transaction(async (tx) => {
+    const { row, previous } = await db.transaction(async (tx) => {
       const current = await this.#lock(tx, id);
       const [row] = await tx
         .update(tenants)
-        .set({ ...billingColumns(billing), updatedAt: clock.now() })
+        .set({ ...billingColumns(billing), discountCyclesUsed: 0, updatedAt: clock.now() })
         .where(eq(tenants.id, id))
         .returning();
       if (!row) throw problems.notFound('Cliente não encontrado.');
@@ -261,23 +321,33 @@ export class TenantsService {
         targetId: id,
         details: { from: current.billingMode, to: billing.mode, reason },
       });
-      return row;
+      return { row, previous: current };
     });
+    await this.#hooks?.afterBillingChange(actor, row, previous);
+    return row;
   }
 
   /**
    * Transição de estado validada pela máquina de estados, com autor e motivo. O próprio sistema usa
    * este método (ex.: provisionamento concluído → `active`).
    */
-  async transition(actor: Actor, id: string, to: TenantStatus, reason: string): Promise<TenantRow> {
+  async transition(
+    actor: Actor,
+    id: string,
+    to: TenantStatus,
+    reason: string,
+    options: TransitionOptions = {},
+  ): Promise<TenantRow> {
     const { db, clock } = this.#deps;
-    await requirePermission(db, actor, 'tenants.status', {
-      action: 'tenants.transition',
-      targetType: 'tenant',
-      targetId: id,
-      details: { to },
-    });
-    const row = await db.transaction(async (tx) => {
+    if (!options.skipPermission) {
+      await requirePermission(db, actor, 'tenants.status', {
+        action: 'tenants.transition',
+        targetType: 'tenant',
+        targetId: id,
+        details: { to },
+      });
+    }
+    const { row, from } = await db.transaction(async (tx) => {
       const current = await this.#lock(tx, id);
       try {
         assertTransition(current.status, to);
@@ -289,21 +359,58 @@ export class TenantsService {
       }
       const [updated] = await tx
         .update(tenants)
-        .set({ status: to, updatedAt: clock.now() })
+        .set({
+          status: to,
+          ...(to === 'suspended'
+            ? { suspendedAt: clock.now(), suspensionCause: options.cause ?? 'manual' }
+            : { suspendedAt: null, suspensionCause: null }),
+          updatedAt: clock.now(),
+        })
         .where(eq(tenants.id, id))
         .returning();
       if (!updated) throw problems.notFound('Cliente não encontrado.');
-      await this.#event(tx, actor, id, { kind: 'status_change', fromStatus: current.status, toStatus: to, reason });
+      await this.#event(tx, actor, id, {
+        kind: 'status_change',
+        fromStatus: current.status,
+        toStatus: to,
+        reason,
+        ...(to === 'suspended' ? { data: { cause: options.cause ?? 'manual' } } : {}),
+      });
       await recordAudit(tx, actor, {
         action: 'tenants.transition',
         targetType: 'tenant',
         targetId: id,
         details: { from: current.status, to, reason },
       });
-      return updated;
+      return { row: updated, from: current.status };
     });
     if (to === 'provisioning') await this.#deps.requestProvisioning(id);
+    await this.#hooks?.afterTransition(actor, row, from);
     return row;
+  }
+
+  /**
+   * Libera o subdomínio de um tenant cancelado que nunca teve silo (carrinho abandonado): o slug vira
+   * um marcador interno e o original fica no histórico.
+   */
+  async releaseSlug(actor: Actor, id: string, reason: string): Promise<void> {
+    const { db, clock } = this.#deps;
+    await db.transaction(async (tx) => {
+      const current = await this.#lock(tx, id);
+      if (current.status !== 'canceled') throw problems.conflict('Só um cliente cancelado libera o subdomínio.');
+      const silo = await tx.select({ id: silos.tenantId }).from(silos).where(eq(silos.tenantId, id));
+      if (silo.length > 0) throw problems.conflict('Cliente com silo não libera o subdomínio.');
+      if (current.slug.startsWith('~')) return;
+      await tx
+        .update(tenants)
+        .set({ slug: `~liberado-${id}`, updatedAt: clock.now() })
+        .where(eq(tenants.id, id));
+      await this.#event(tx, actor, id, {
+        kind: 'note',
+        reason: `Subdomínio "${current.slug}" liberado: ${reason}`,
+        data: { slug: current.slug },
+      });
+    });
   }
 
   async addNote(actor: Actor, id: string, text: string): Promise<void> {

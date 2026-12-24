@@ -7,7 +7,7 @@ import { createServices } from './context.ts';
 import { createDatabase } from './db/client.ts';
 import { MemoryMailer } from './mail/mailer.ts';
 import { FakeAwsProvisioner } from './provisioning/aws.ts';
-import { FakeOrchestrator } from './testing/fakes.ts';
+import { FakeOrchestrator, testBillingConfig } from './testing/fakes.ts';
 
 /** App sem banco de verdade: o pool só conecta na primeira consulta, e estas rotas não consultam. */
 async function appWithoutDatabase() {
@@ -31,6 +31,7 @@ async function appWithoutDatabase() {
       healthTimeoutMs: 1,
       healthPollMs: 1,
     },
+    billing: testBillingConfig(),
   });
   const app = await buildMasterApp({
     version: '0.1.0-test',
@@ -90,8 +91,26 @@ describe('loadConfig', () => {
   });
 
   it('cookie Secure por padrão só em produção', () => {
-    expect(loadConfig({ ...BASE_ENV, NODE_ENV: 'production' }).COOKIE_SECURE).toBe(true);
+    expect(loadConfig({ ...BASE_ENV, NODE_ENV: 'production', TURNSTILE_SECRET_KEY: 'segredo' }).COOKIE_SECURE).toBe(
+      true,
+    );
     expect(loadConfig({ ...BASE_ENV, NODE_ENV: 'development' }).COOKIE_SECURE).toBe(false);
     expect(loadConfig({ ...BASE_ENV, NODE_ENV: 'development', COOKIE_SECURE: 'true' }).COOKIE_SECURE).toBe(true);
+  });
+
+  it('em produção exige o segredo do Turnstile e proíbe o Asaas fake', () => {
+    expect(() => loadConfig({ ...BASE_ENV, NODE_ENV: 'production' })).toThrow(/TURNSTILE_SECRET_KEY/);
+    expect(() =>
+      loadConfig({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        TURNSTILE_SECRET_KEY: 's',
+        ASAAS_BASE_URL: 'http://x.test/v3',
+      }),
+    ).toThrow(/ASAAS_BASE_URL/);
+    expect(loadConfig(BASE_ENV).TURNSTILE_SECRET_KEY).toBe('1x0000000000000000000000000000000AA');
+    expect(
+      loadConfig({ ...BASE_ENV, PUBLIC_SITE_ORIGINS: 'https://a.test, https://b.test' }).PUBLIC_SITE_ORIGINS,
+    ).toEqual(['https://a.test', 'https://b.test']);
   });
 });

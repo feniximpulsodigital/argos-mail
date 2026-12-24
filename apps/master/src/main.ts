@@ -48,6 +48,15 @@ const services = createServices({
     healthTimeoutMs: 180_000,
     healthPollMs: 2_000,
   },
+  billing: {
+    allowProductionAsaas: config.NODE_ENV === 'production',
+    masterPublicUrl: config.MASTER_PUBLIC_URL,
+    siteUrl: config.SITE_URL,
+    asaasWebhookEmail: config.ASAAS_WEBHOOK_EMAIL,
+    asaasUserAgent: config.ASAAS_USER_AGENT,
+    asaasBaseUrl: config.ASAAS_BASE_URL,
+    turnstileSecret: config.TURNSTILE_SECRET_KEY,
+  },
 });
 
 const seeded = await services.plans.seed(systemActor('semente'));
@@ -58,12 +67,16 @@ const jobs = await startJobs({
   connectionString: config.DATABASE_URL,
   provisioning: services.provisioning,
   monitor: services.monitor,
+  events: services.events,
+  dunning: services.dunning,
+  finance: services.finance,
   runWorkers: config.RUN_WORKERS,
   onError: (error) => {
     log.error({ err: error }, 'erro na fila de jobs');
   },
 });
 services.provisioning.setQueue(jobs.queue);
+services.events.setQueue(jobs.events);
 
 const nonceStore = new PgNonceStore(pool);
 const app = await buildMasterApp({
@@ -76,6 +89,7 @@ const app = await buildMasterApp({
   cookieSecure: config.COOKIE_SECURE,
   logger: loggerOptions(config.LOG_LEVEL),
   webRoot: config.WEB_ROOT,
+  publicSiteOrigins: config.PUBLIC_SITE_ORIGINS,
 });
 await app.listen({ host: config.HOST, port: config.PORT });
 

@@ -7,6 +7,7 @@ import {
   MemoryNonceStore,
   type HealthResponse,
 } from '@argos/shared/internal-api';
+import type { BillingConfig } from '../context.ts';
 import type { ServerCapacity } from '../db/schema.ts';
 import type { Orchestrator, SiloSpec } from '../orchestrator/types.ts';
 
@@ -54,6 +55,10 @@ export class FakeOrchestrator implements Orchestrator {
  */
 export class FakeEngines {
   readonly requests: string[] = [];
+  /** Último corpo recebido por silo, por rota (`suspend`, `resume`, `limits`). */
+  readonly received = new Map<string, Record<string, unknown>>();
+  /** Estado de suspensão por projeto, como o engine o veria. */
+  readonly suspended = new Map<string, boolean>();
   healthStatus: HealthResponse['status'] = 'ok';
   unreachable = false;
   readonly #nonces = new MemoryNonceStore();
@@ -105,6 +110,41 @@ export class FakeEngines {
         }),
       );
     }
+    const json = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+    if (url.pathname === engineInternalRoutes.suspend.path) {
+      this.suspended.set(project, true);
+      this.received.set(`suspend:${project}`, json);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === engineInternalRoutes.resume.path) {
+      this.suspended.set(project, false);
+      this.received.set(`resume:${project}`, json);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === engineInternalRoutes.limits.path) {
+      this.received.set(`limits:${project}`, json);
+      return Response.json({ ok: true });
+    }
     return new Response('não encontrado', { status: 404 });
+  };
+}
+
+/** Turnstile de mentira: qualquer token passa, menos `captcha-invalido`. */
+export const fakeTurnstileFetch = (_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+  const body = init?.body;
+  const form = body instanceof URLSearchParams ? body : new URLSearchParams(typeof body === 'string' ? body : '');
+  return Promise.resolve(Response.json({ success: form.get('response') !== 'captcha-invalido', 'error-codes': [] }));
+};
+
+export function testBillingConfig(fetchImpl?: typeof fetch): BillingConfig {
+  return {
+    allowProductionAsaas: false,
+    masterPublicUrl: 'https://master.test',
+    siteUrl: 'https://site.test',
+    asaasWebhookEmail: 'financeiro@argos.test',
+    asaasUserAgent: 'ArgosMail-Test/1.0',
+    asaasBaseUrl: 'https://asaas.test/v3',
+    turnstileSecret: '1x0000000000000000000000000000000AA',
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
   };
 }

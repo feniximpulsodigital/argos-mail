@@ -5,6 +5,8 @@ import type { NonceStore } from '@argos/shared/internal-api';
 import { registerSpaAndProblems, type SecretBox } from '@argos/server-kit';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { registerAuthRoutes } from './auth/routes.ts';
+import { registerPublicRoutes } from './billing/public-routes.ts';
+import { registerBillingRoutes } from './billing/routes.ts';
 import type { Services } from './context.ts';
 import type { Database } from './db/client.ts';
 import { registerSessionHandling } from './http/session.ts';
@@ -30,12 +32,18 @@ export interface MasterAppOptions {
   logger?: FastifyServerOptions['logger'];
   /** Pasta com o build do painel (SPA). */
   webRoot?: string | undefined;
+  /** Origens do site de vendas aceitas no CORS da API pública. */
+  publicSiteOrigins?: readonly string[];
+  /** Checkouts por minuto e por IP (padrão 5). */
+  checkoutPerMinute?: number;
+  /** `fetch` das consultas externas da API pública (CEP). */
+  publicFetch?: typeof fetch;
 }
 
 /** Prefixos que nunca devolvem a SPA. */
 export const API_PREFIXES = ['/api/', '/public/', '/webhooks/', '/internal/'] as const;
 
-/** Servidor do Painel Master: API do painel, API interna dos silos, webhooks e a SPA. */
+/** Servidor do Painel Master: API do painel, API pública do site, API interna dos silos, webhooks e a SPA. */
 export async function buildMasterApp(options: MasterAppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
   await registerSpaAndProblems(app, { webRoot: options.webRoot, apiPrefixes: API_PREFIXES });
@@ -56,6 +64,23 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
   registerServerRoutes(app, services.servers);
   registerProvisioningRoutes(app, services.provisioning);
   registerMonitoringRoutes(app, services.alerts, options.db);
+  registerBillingRoutes(app, {
+    settings: services.settings,
+    billing: services.billing,
+    planChange: services.planChange,
+    finance: services.finance,
+    dunning: services.dunning,
+    priceMigrations: services.priceMigrations,
+  });
+  await registerPublicRoutes(app, {
+    plans: services.plans,
+    tenants: services.tenants,
+    checkout: services.checkout,
+    events: services.events,
+    allowedOrigins: options.publicSiteOrigins ?? [],
+    ...(options.checkoutPerMinute !== undefined ? { checkoutPerMinute: options.checkoutPerMinute } : {}),
+    ...(options.publicFetch ? { fetch: options.publicFetch } : {}),
+  });
   await registerInternalRoutes(app, {
     db: options.db,
     secretBox: options.secretBox,

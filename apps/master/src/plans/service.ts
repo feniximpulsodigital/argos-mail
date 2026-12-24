@@ -39,13 +39,22 @@ function planColumns(input: UpdatePlanInput) {
   };
 }
 
+export interface PlanHooks {
+  /** Limites, recursos ou excedente mudaram: o master reaplica nos silos do plano. */
+  onPlanUpdated?: (planId: string) => Promise<void>;
+}
+
+const LIMIT_FIELDS = ['limits', 'features', 'overage', 'resources', 'sending_rate_per_second'] as const;
+
 export class PlansService {
   readonly #db: Database;
   readonly #clock: Clock;
+  readonly #hooks: PlanHooks;
 
-  constructor(db: Database, clock: Clock) {
+  constructor(db: Database, clock: Clock, hooks: PlanHooks = {}) {
     this.#db = db;
     this.#clock = clock;
+    this.#hooks = hooks;
   }
 
   async list(options: { includeArchived?: boolean } = {}): Promise<PlanView[]> {
@@ -103,6 +112,7 @@ export class PlansService {
         targetId: id,
         details: { fields: Object.keys(input) },
       });
+      if (LIMIT_FIELDS.some((field) => input[field] !== undefined)) await this.#hooks.onPlanUpdated?.(id);
     }
     return this.get(id);
   }

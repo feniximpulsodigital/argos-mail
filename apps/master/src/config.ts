@@ -33,10 +33,49 @@ const envSchema = z
     ENGINE_IMAGE: z.string().default('ghcr.io/feniximpulsodigital/argos-engine:latest'),
     /** URL pela qual os engines alcançam o master (heartbeat). */
     MASTER_INTERNAL_URL: z.url().default('http://host.docker.internal:4000'),
-    /** Liga os workers (provisionamento, monitoramento) neste processo. */
+    /** Liga os workers (provisionamento, monitoramento, cobrança) neste processo. */
     RUN_WORKERS: booleanFlag.default(true),
+
+    /** URL pública do master (o webhook do Asaas chega em `<url>/webhooks/asaas`). */
+    MASTER_PUBLIC_URL: z.url().default('http://localhost:4000'),
+    /** Site de vendas (o Asaas volta para `<site>/pedido/` depois do pagamento). */
+    SITE_URL: z.url().default('http://localhost:4321'),
+    /** Origens do site aceitas no CORS da API pública, separadas por vírgula. */
+    PUBLIC_SITE_ORIGINS: z
+      .string()
+      .default('http://localhost:4321')
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+    /** Segredo do Cloudflare Turnstile. Fora de produção, o padrão é o segredo de teste (sempre passa). */
+    TURNSTILE_SECRET_KEY: z.string().min(1).optional(),
+    /** Base da API do Asaas sobrescrita (Asaas fake local). Proibida em produção. */
+    ASAAS_BASE_URL: z.url().optional(),
+    ASAAS_WEBHOOK_EMAIL: z.email().default('financeiro@argosmail.com.br'),
+    ASAAS_USER_AGENT: z.string().min(1).default('ArgosMail/1.0'),
   })
-  .transform((env) => ({ ...env, COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production' }));
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') return;
+    if (!env.TURNSTILE_SECRET_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['TURNSTILE_SECRET_KEY'], message: 'obrigatório em produção' });
+    }
+    if (env.ASAAS_BASE_URL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ASAAS_BASE_URL'],
+        message: 'proibido em produção (só para o Asaas fake)',
+      });
+    }
+  })
+  .transform((env) => ({
+    ...env,
+    COOKIE_SECURE: env.COOKIE_SECURE ?? env.NODE_ENV === 'production',
+    // Segredo de teste documentado pelo Cloudflare: aceita qualquer token (só fora de produção).
+    TURNSTILE_SECRET_KEY: env.TURNSTILE_SECRET_KEY ?? '1x0000000000000000000000000000000AA',
+  }));
 
 export type MasterConfig = z.infer<typeof envSchema>;
 

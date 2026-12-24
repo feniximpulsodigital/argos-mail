@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --mode integration",
     "db:generate": "drizzle-kit generate",
-    "user:create": "node --conditions=@argos/source --env-file-if-exists=.env src/users/cli.ts"
+    "user:create": "node --conditions=@argos/source --env-file-if-exists=.env src/users/cli.ts",
+    "asaas:fake": "node --conditions=@argos/source src/asaas/fake-server.ts"
   },
   "dependencies": {
     "@argos/email": "workspace:*",

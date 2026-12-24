@@ -4,10 +4,21 @@
  */
 import type { Clock } from '@argos/shared/dates';
 import type { SecretBox } from '@argos/server-kit';
+import { and, eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { AuthService } from './auth/service.ts';
 import { systemActor } from './auth/permissions.ts';
+import { CheckoutService, TurnstileVerifier } from './billing/checkout.ts';
+import { Dunning } from './billing/dunning.ts';
+import { BillingEvents } from './billing/events.ts';
+import { FinanceService } from './billing/finance.ts';
+import { BillingLifecycle } from './billing/lifecycle.ts';
+import { PriceMigrationService } from './billing/price-migration.ts';
+import { PlanChangeService } from './billing/plan-change.ts';
+import { BillingService } from './billing/service.ts';
+import { SettingsService } from './billing/settings.ts';
 import type { Database } from './db/client.ts';
+import { tenants as tenantsTable } from './db/schema.ts';
 import type { Mailer } from './mail/mailer.ts';
 import { AlertsService } from './monitoring/alerts.ts';
 import { Monitor } from './monitoring/monitor.ts';
@@ -15,8 +26,23 @@ import { PlansService } from './plans/service.ts';
 import type { AwsProvisioner } from './provisioning/aws.ts';
 import { ProvisioningService, type ProvisioningConfig } from './provisioning/service.ts';
 import { ServersService, type OrchestratorFactory } from './servers/service.ts';
+import { SiloControl } from './silos/control.ts';
 import { TenantsService } from './tenants/service.ts';
 import { UsersService } from './users/service.ts';
+
+export interface BillingConfig {
+  /** `production` no Asaas só com NODE_ENV=production. */
+  allowProductionAsaas: boolean;
+  masterPublicUrl: string;
+  siteUrl: string;
+  asaasWebhookEmail: string;
+  asaasUserAgent: string;
+  /** Asaas fake (dev/E2E). */
+  asaasBaseUrl?: string | undefined;
+  turnstileSecret: string;
+  /** `fetch` das chamadas ao Asaas e ao Turnstile (testes). */
+  fetch?: typeof fetch;
+}
 
 export interface ServiceDeps {
   db: Database;
@@ -28,6 +54,8 @@ export interface ServiceDeps {
   aws: AwsProvisioner;
   mailer: Mailer;
   provisioning: ProvisioningConfig;
+  billing: BillingConfig;
+  /** `fetch` das chamadas aos engines (testes). */
   fetch?: typeof fetch;
 }
 
@@ -40,10 +68,20 @@ export interface Services {
   alerts: AlertsService;
   provisioning: ProvisioningService;
   monitor: Monitor;
+  silos: SiloControl;
+  settings: SettingsService;
+  billing: BillingService;
+  lifecycle: BillingLifecycle;
+  events: BillingEvents;
+  planChange: PlanChangeService;
+  dunning: Dunning;
+  priceMigrations: PriceMigrationService;
+  finance: FinanceService;
+  checkout: CheckoutService;
 }
 
 export function createServices(deps: ServiceDeps): Services {
-  const { db, clock, secretBox } = deps;
+  const { db, clock, secretBox, mailer } = deps;
   const alerts = new AlertsService(db, clock);
   const servers = new ServersService(db, secretBox, deps.orchestratorFor);
   // O tenant que entra em `provisioning` abre uma execução; a execução, ao terminar, ativa o tenant.
@@ -65,18 +103,91 @@ export function createServices(deps: ServiceDeps): Services {
     tenants,
     alerts,
     aws: deps.aws,
-    mailer: deps.mailer,
+    mailer,
     config: deps.provisioning,
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   });
+
+  const silos = new SiloControl({ db, clock, secretBox, servers, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+  const settings = new SettingsService(db, secretBox, clock, {
+    allowProduction: deps.billing.allowProductionAsaas,
+    masterPublicUrl: deps.billing.masterPublicUrl,
+    webhookEmail: deps.billing.asaasWebhookEmail,
+    userAgent: deps.billing.asaasUserAgent,
+    asaasBaseUrl: deps.billing.asaasBaseUrl,
+    ...(deps.billing.fetch ? { fetch: deps.billing.fetch } : {}),
+  });
+  const billing = new BillingService({ db, clock, settings, alerts, mailer });
+  const lifecycle = new BillingLifecycle({ db, clock, billing, settings, silos, alerts, mailer });
+  tenants.setHooks(lifecycle);
+  const events = new BillingEvents({ db, clock, settings, billing, lifecycle, tenants, alerts, mailer });
+  const planChange = new PlanChangeService({ db, clock, billing, settings, silos, mailer });
+  const priceMigrations = new PriceMigrationService({ db, clock, billing, alerts, mailer });
+  const dunning = new Dunning({
+    db,
+    clock,
+    billing,
+    lifecycle,
+    events,
+    settings,
+    tenants,
+    alerts,
+    mailer,
+    priceMigrations,
+  });
+  const finance = new FinanceService({ db, clock, settings, alerts });
+  const checkout = new CheckoutService({
+    db,
+    clock,
+    tenants,
+    billing,
+    settings,
+    turnstile: new TurnstileVerifier(deps.billing.turnstileSecret, deps.billing.fetch),
+    siteUrl: deps.billing.siteUrl,
+  });
+  const plans = new PlansService(db, clock, {
+    // Limites e recursos novos valem na hora para todos os clientes do plano (seção 3.6).
+    onPlanUpdated: async (planId) => {
+      for (const tenantId of await tenantsOnPlan(db, planId)) {
+        await silos.pushLimits(tenantId).catch(async (error: unknown) => {
+          await alerts.open({
+            dedupeKey: `push_limits:${tenantId}`,
+            kind: 'push_limits',
+            severity: 'warning',
+            message: `Não foi possível aplicar os limites novos no silo: ${error instanceof Error ? error.message : String(error)}`,
+            tenantId,
+          });
+        });
+      }
+    },
+  });
+
   return {
     auth: new AuthService(deps),
     users: new UsersService(db, clock),
-    plans: new PlansService(db, clock),
+    plans,
     tenants,
     servers,
     alerts,
     provisioning,
     monitor: new Monitor({ db, clock, alerts, provisioning, servers }),
+    silos,
+    settings,
+    billing,
+    lifecycle,
+    events,
+    planChange,
+    dunning,
+    priceMigrations,
+    finance,
+    checkout,
   };
+}
+
+async function tenantsOnPlan(db: Database, planId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: tenantsTable.id })
+    .from(tenantsTable)
+    .where(and(eq(tenantsTable.planId, planId), inArray(tenantsTable.status, ['active', 'suspended'])));
+  return rows.map((r) => r.id);
 }

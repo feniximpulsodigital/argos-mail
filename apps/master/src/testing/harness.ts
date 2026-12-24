@@ -21,7 +21,10 @@ import { createServices, type Services } from '../context.ts';
 import { createDatabase, migrateMaster, type Database } from '../db/client.ts';
 import { MemoryMailer } from '../mail/mailer.ts';
 import { FakeAwsProvisioner } from '../provisioning/aws.ts';
-import { FakeEngines, FakeOrchestrator } from './fakes.ts';
+import { FakeAsaas } from '../asaas/fake.ts';
+import { FakeEngines, FakeOrchestrator, fakeTurnstileFetch, testBillingConfig } from './fakes.ts';
+
+export const FAKE_ASAAS_KEY = '$aact_hmlg_chave-de-teste-do-fake';
 
 export interface Harness {
   container: StartedPostgreSqlContainer;
@@ -35,6 +38,10 @@ export interface Harness {
   engines: FakeEngines;
   mailer: MemoryMailer;
   aws: FakeAwsProvisioner;
+  /** Asaas em memória (webhooks guardados até `asaas.flush()`). */
+  asaas: FakeAsaas;
+  /** Cadastra a chave do fake e conecta o webhook, como o dono faria no painel. */
+  configureAsaas(): Promise<void>;
   /** Execuções enfileiradas e ainda não processadas (com `autoRun` desligado). */
   pendingRuns: string[];
   autoRun: boolean;
@@ -52,6 +59,24 @@ export async function startHarness(): Promise<Harness> {
   const engines = new FakeEngines(orchestrator);
   const mailer = new MemoryMailer();
   const aws = new FakeAwsProvisioner();
+  let app: FastifyInstance | null = null;
+  const asaas = new FakeAsaas({
+    publicBaseUrl: 'https://asaas.test',
+    apiKey: FAKE_ASAAS_KEY,
+    clock,
+    manualDelivery: true,
+    deliver: async (url, body, headers) => {
+      if (!app) return 0;
+      const response = await app.inject({ method: 'POST', url: new URL(url).pathname, payload: body, headers });
+      return response.statusCode;
+    },
+  });
+  const externalFetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    if (url.hostname === 'asaas.test') return asaas.fetch(input, init);
+    if (url.hostname === 'challenges.cloudflare.com') return fakeTurnstileFetch(input, init);
+    throw new TypeError(`fetch externo inesperado em teste: ${url.href}`);
+  };
 
   const services = createServices({
     db,
@@ -71,6 +96,7 @@ export async function startHarness(): Promise<Harness> {
       healthTimeoutMs: 200,
       healthPollMs: 20,
     },
+    billing: testBillingConfig(externalFetch),
   });
 
   const harness: Harness = {
@@ -84,6 +110,12 @@ export async function startHarness(): Promise<Harness> {
     engines,
     mailer,
     aws,
+    asaas,
+    async configureAsaas() {
+      const owner = systemActor('teste');
+      await services.settings.updateAsaas(owner, { environment: 'sandbox', api_key: FAKE_ASAAS_KEY });
+      await services.settings.connectWebhook(owner);
+    },
     pendingRuns: [],
     autoRun: true,
     app: undefined as unknown as FastifyInstance,
@@ -99,7 +131,7 @@ export async function startHarness(): Promise<Harness> {
       else harness.pendingRuns.push(runId);
     },
   });
-  harness.app = await buildMasterApp({
+  harness.app = app = await buildMasterApp({
     version: '0.1.0-test',
     services,
     db,
@@ -108,6 +140,8 @@ export async function startHarness(): Promise<Harness> {
     clock,
     cookieSecure: true,
     credentialAttemptsPerMinute: 10_000,
+    checkoutPerMinute: 10_000,
+    publicSiteOrigins: ['https://site.test'],
   });
   await services.plans.seed(systemActor('semente'));
   await services.servers.ensureDockerLocal('servidor-de-teste');

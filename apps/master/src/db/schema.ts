@@ -7,6 +7,8 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
+  date,
   index,
   integer,
   jsonb,
@@ -258,6 +260,20 @@ export const tenants = pgTable(
     status: tenantStatus().notNull(),
     origin: tenantOrigin().notNull(),
     customDomain: text(),
+    /** Cliente no Asaas (Fase 3). */
+    asaasCustomerId: text(),
+    /** Prazo extra concedido pelo dono: atraso até esta data não suspende. */
+    graceUntil: date({ mode: 'string' }),
+    suspendedAt: timestamp({ withTimezone: true }),
+    /** Por que está suspenso: atraso, fim de cortesia ou ação manual. */
+    suspensionCause: text().$type<'billing' | 'courtesy' | 'manual'>(),
+    /** Ciclos já pagos com desconto (desconto por N meses). */
+    discountCyclesUsed: integer().notNull().default(0),
+    /** Hash do token que o comprador usa para acompanhar o pedido no site. */
+    checkoutTokenHash: text(),
+    /** Lembretes de carrinho abandonado já enviados (1 h, 24 h). */
+    cartRemindersSent: integer().notNull().default(0),
+    lastDunningReminderAt: timestamp({ withTimezone: true }),
     createdByUserId: uuid(),
     createdAt: createdAt(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -273,7 +289,9 @@ export const tenantEvents = pgTable(
     tenantId: uuid()
       .notNull()
       .references(() => tenants.id),
-    kind: text().$type<'status_change' | 'billing_mode_change' | 'note' | 'provisioning'>().notNull(),
+    kind: text()
+      .$type<'status_change' | 'billing_mode_change' | 'note' | 'provisioning' | 'plan_change' | 'billing'>()
+      .notNull(),
     fromStatus: tenantStatus(),
     toStatus: tenantStatus(),
     actorUserId: uuid(),
@@ -307,6 +325,10 @@ export const silos = pgTable('silos', {
   lastHealthOk: boolean(),
   lastHeartbeatAt: timestamp({ withTimezone: true }),
   engineVersion: text(),
+  /** O engine já aplicou a suspensão (tela de bloqueio, 402)? Sincronizado pelo job de cobrança. */
+  engineSuspended: boolean().notNull().default(false),
+  /** Engine parado por economia depois de N dias suspenso (seção 4.4). */
+  engineStoppedAt: timestamp({ withTimezone: true }),
   createdAt: createdAt(),
 });
 
@@ -378,4 +400,261 @@ export const alerts = pgTable(
       .on(t.dedupeKey)
       .where(sql`resolved_at is null`),
   ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Cobrança: Asaas, NFS-e, régua, excedente (seção 4, Fase 3)
+
+/** Dados da NFS-e (seção 4.6). Alíquotas em pontos-base (2% = 200). */
+export interface FiscalSettings {
+  municipal_service_id: string | null;
+  municipal_service_code: string | null;
+  municipal_service_name: string;
+  service_description: string;
+  observations: string;
+  iss_bp: number;
+  retain_iss: boolean;
+  pis_bp: number;
+  cofins_bp: number;
+  csll_bp: number;
+  inss_bp: number;
+  ir_bp: number;
+}
+
+export interface BillingSettings {
+  /** Parar o engine depois de N dias suspenso por atraso (0 = nunca). */
+  stop_engine_after_days: number;
+  /** Pró-rata menor que isso vai para a próxima fatura em vez de virar cobrança avulsa. */
+  min_charge_cents: number;
+  /** Vencimento da cobrança avulsa de upgrade (dias). */
+  upgrade_due_days: number;
+  /** Vencimento da primeira cobrança de cliente criado no master (dias). */
+  manual_first_due_days: number;
+  courtesy_default_end_action: 'convert' | 'suspend';
+}
+
+export interface CostSettings {
+  /** Custo de envio em micro-dólares por mil emails (US$ 0,20 = 200_000). */
+  send_cost_usd_micros_per_thousand: number;
+  /** Cotação de referência em centavos de real por dólar (R$ 5,80 = 580). */
+  usd_brl_cents: number;
+  infra_cost_cents_per_silo: number;
+  payment_fee_bp: number;
+  payment_fee_fixed_cents: number;
+  tax_bp: number;
+}
+
+export const DEFAULT_BILLING_SETTINGS: BillingSettings = {
+  stop_engine_after_days: 30,
+  min_charge_cents: 500,
+  upgrade_due_days: 3,
+  manual_first_due_days: 3,
+  courtesy_default_end_action: 'suspend',
+};
+
+export const DEFAULT_COST_SETTINGS: CostSettings = {
+  send_cost_usd_micros_per_thousand: 200_000,
+  usd_brl_cents: 580,
+  infra_cost_cents_per_silo: 0,
+  payment_fee_bp: 0,
+  payment_fee_fixed_cents: 0,
+  tax_bp: 0,
+};
+
+/** Configuração da plataforma (linha única). */
+export const platformSettings = pgTable(
+  'platform_settings',
+  {
+    id: integer().primaryKey().default(1),
+    asaasEnvironment: text().$type<'sandbox' | 'production'>().notNull().default('sandbox'),
+    asaasApiKeyEnc: text(),
+    asaasWebhookId: text(),
+    asaasWebhookTokenEnc: text(),
+    fiscal: jsonb().$type<FiscalSettings>(),
+    billing: jsonb().$type<BillingSettings>().notNull().default(DEFAULT_BILLING_SETTINGS),
+    costs: jsonb().$type<CostSettings>().notNull().default(DEFAULT_COST_SETTINGS),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  () => [check('platform_settings_singleton', sql`id = 1`)],
+);
+
+export const subscriptions = pgTable(
+  'subscriptions',
+  {
+    id: uuid().primaryKey(),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    asaasSubscriptionId: text().notNull().unique(),
+    cycle: billingCycle().notNull(),
+    valueCents: money().notNull(),
+    status: text().$type<'active' | 'inactive' | 'deleted'>().notNull(),
+    invoiceSettingsConfigured: boolean().notNull().default(false),
+    /** Cancelada pelo próprio master (o webhook de exclusão não cancela o tenant). */
+    canceledByUs: boolean().notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('subscriptions_active_tenant_uq')
+      .on(t.tenantId)
+      .where(sql`status = 'active'`),
+  ],
+);
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid().primaryKey(),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    asaasPaymentId: text().notNull().unique(),
+    asaasSubscriptionId: text(),
+    kind: text().$type<'subscription' | 'proration' | 'overage' | 'other'>().notNull(),
+    valueCents: money().notNull(),
+    /** Crédito de downgrade já abatido desta cobrança. */
+    creditAppliedCents: money().notNull().default(0),
+    status: text().notNull(),
+    dueDate: date({ mode: 'string' }).notNull(),
+    description: text().notNull().default(''),
+    invoiceUrl: text(),
+    bankSlipUrl: text(),
+    paidOn: date({ mode: 'string' }),
+    deleted: boolean().notNull().default(false),
+    /** Lembretes já enviados ("d-3", "d0"). */
+    remindersSent: jsonb().$type<string[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payments_tenant_idx').on(t.tenantId, t.dueDate), index('payments_status_idx').on(t.status, t.dueDate)],
+);
+
+export const invoices = pgTable(
+  'invoices',
+  {
+    id: uuid().primaryKey(),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    asaasInvoiceId: text().notNull().unique(),
+    asaasPaymentId: text(),
+    status: text().notNull(),
+    valueCents: money(),
+    number: text(),
+    pdfUrl: text(),
+    xmlUrl: text(),
+    statusDescription: text(),
+    createdAt: createdAt(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('invoices_tenant_idx').on(t.tenantId)],
+);
+
+/** Eventos de webhook do Asaas, pelo `id` do evento: entrega duplicada não repete o efeito. */
+export const asaasEvents = pgTable(
+  'asaas_events',
+  {
+    id: text().primaryKey(),
+    event: text().notNull(),
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    /** `webhook` ou `reconciliation` (evento sintetizado a partir da API). */
+    source: text().$type<'webhook' | 'reconciliation'>().notNull().default('webhook'),
+    receivedAt: createdAt(),
+    processedAt: timestamp({ withTimezone: true }),
+    attempts: integer().notNull().default(0),
+    lastError: text(),
+  },
+  (t) => [
+    index('asaas_events_pending_idx')
+      .on(t.receivedAt)
+      .where(sql`processed_at is null`),
+  ],
+);
+
+/** Crédito de downgrade, abatido das próximas cobranças da assinatura (o Asaas não tem saldo). */
+export const billingCredits = pgTable(
+  'billing_credits',
+  {
+    id: uuid().primaryKey(),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    amountCents: money().notNull(),
+    remainingCents: money().notNull(),
+    reason: text().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('billing_credits_tenant_idx').on(t.tenantId)],
+);
+
+/** Fechamento de excedente por mês (idempotente por tenant e mês). */
+export const overageCharges = pgTable(
+  'overage_charges',
+  {
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    /** `AAAA-MM`. */
+    month: text().notNull(),
+    emailsSent: integer().notNull(),
+    emailsOver: integer().notNull(),
+    contactsPeak: integer().notNull(),
+    contactsOver: integer().notNull(),
+    amountCents: money().notNull(),
+    asaasPaymentId: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.month] })],
+);
+
+/**
+ * "Migrar assinantes" (seção 3.6): leva quem está numa versão de preço antiga do plano para a versão
+ * escolhida, com aviso por email `noticeDays` antes. Agendada → aplicada pelo job diário em `effectiveOn`.
+ */
+export const priceMigrations = pgTable(
+  'price_migrations',
+  {
+    id: uuid().primaryKey(),
+    planId: uuid()
+      .notNull()
+      .references(() => plans.id),
+    toPriceVersionId: uuid()
+      .notNull()
+      .references(() => planPriceVersions.id),
+    noticeDays: integer().notNull(),
+    effectiveOn: date({ mode: 'string' }).notNull(),
+    status: text().$type<'scheduled' | 'applied' | 'canceled'>().notNull().default('scheduled'),
+    /** Clientes avisados no agendamento. */
+    notifiedCount: integer().notNull().default(0),
+    /** Clientes migrados na aplicação (e os que falharam, com alerta). */
+    appliedCount: integer().notNull().default(0),
+    failedCount: integer().notNull().default(0),
+    createdByUserId: uuid(),
+    createdAt: createdAt(),
+    appliedAt: timestamp({ withTimezone: true }),
+    canceledAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index('price_migrations_status_idx').on(t.status, t.effectiveOn)],
+);
+
+/** Uso diário enviado pelos engines (`POST /internal/usage-reports`); reenvio substitui. */
+export const usageDaily = pgTable(
+  'usage_daily',
+  {
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    date: date({ mode: 'string' }).notNull(),
+    emailsSent: integer().notNull(),
+    contactsTotal: integer().notNull(),
+    workspaces: integer().notNull(),
+    members: integer().notNull(),
+    bounces: integer().notNull(),
+    complaints: integer().notNull(),
+    aiAssistantRequests: integer().notNull(),
+    mcpToolCalls: integer().notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.tenantId, t.date] })],
 );
