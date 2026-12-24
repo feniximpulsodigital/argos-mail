@@ -4,6 +4,7 @@ import { loadConfig } from './config.ts';
 const base = {
   DATABASE_URL: 'postgres://argos:argos@localhost:5432/argos_engine',
   INTERNAL_API_SECRETS: 'segredo-interno-de-teste-com-32-caracteres',
+  SILO_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
 };
 
 describe('loadConfig', () => {
@@ -23,6 +24,11 @@ describe('loadConfig', () => {
 
   it('recusa segredo curto e banco ausente, listando os problemas', () => {
     expect(() => loadConfig({ INTERNAL_API_SECRETS: 'curto' })).toThrow(/DATABASE_URL[\s\S]*INTERNAL_API_SECRETS/);
+  });
+
+  it('exige a chave de criptografia do silo', () => {
+    const { SILO_ENCRYPTION_KEY: _key, ...withoutKey } = base;
+    expect(() => loadConfig(withoutKey)).toThrow(/SILO_ENCRYPTION_KEY/);
   });
 
   it('recusa URL de banco que não é Postgres', () => {

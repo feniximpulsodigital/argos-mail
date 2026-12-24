@@ -1,4 +1,9 @@
 import {
+  announcementsBodySchema,
+  type AnnouncementsBody,
+  type DailyUsage,
+  supportSessionBodySchema,
+  usageQuerySchema,
   bootstrapBodySchema,
   type BootstrapBody,
   type BootstrapResponse,
@@ -39,14 +44,26 @@ export interface InternalAppDeps {
     updateLimits(body: LimitsBody): Promise<void>;
     suspension(): Promise<unknown>;
   };
+  /** Uso diário, sessão de suporte e comunicados (Fase 4); ausentes nos testes sem banco. */
+  account?: {
+    usage(from: string, to: string): Promise<DailyUsage[]>;
+    supportSession(input: {
+      operator: { id: string; name: string; email: string };
+      reason: string;
+      ttlSeconds: number;
+    }): Promise<{ loginUrl: string; expiresAt: Date }>;
+    replaceAnnouncements(body: AnnouncementsBody): Promise<void>;
+  };
+  /** Filas do silo, para a saúde (pg-boss). */
+  queues?: () => Promise<{ name: string; pending: number; active: number; failed: number }[]>;
   clock?: Clock;
   logger?: FastifyServerOptions['logger'];
 }
 
 /**
  * API interna do engine (ADR-0005): só escuta na rede interna do silo e toda requisição precisa
- * de assinatura HMAC válida: health, bootstrap, limites e suspensão/reativação. Uso, sessão de suporte e
- * comunicados entram na Fase 4.
+ * de assinatura HMAC válida: health, bootstrap, limites, suspensão/reativação, uso diário, sessão de
+ * suporte (impersonação) e comunicados.
  */
 export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
   const clock = deps.clock ?? systemClock;
@@ -86,6 +103,7 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
 
   app.get(engineInternalRoutes.health.path, async () => {
     const database = await deps.checkDatabase();
+    const queues = deps.queues && database.ok ? await deps.queues().catch(() => []) : [];
     return healthResponseSchema.parse({
       status: database.ok ? 'ok' : 'down',
       version: deps.version,
@@ -93,8 +111,8 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
       uptime_seconds: Math.max(0, Math.floor((clock.now().getTime() - startedAt) / 1000)),
       checked_at: clock.now().toISOString(),
       database: { ok: database.ok, latency_ms: database.latencyMs, size_bytes: database.sizeBytes },
-      queues: [], // filas (pg-boss) entram na Fase 4
-      failed_jobs_24h: 0,
+      queues,
+      failed_jobs_24h: queues.reduce((sum, q) => sum + q.failed, 0),
       suspended: deps.silo ? (await deps.silo.suspension()) !== null : false,
     });
   });
@@ -118,6 +136,27 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
     });
     app.post(engineInternalRoutes.resume.path, async (request) => {
       await silo.resume(resumeBodySchema.parse(request.body));
+      return { ok: true as const };
+    });
+  }
+
+  const account = deps.account;
+  if (account) {
+    app.get(engineInternalRoutes.usage.path, async (request) => {
+      const query = usageQuerySchema.parse(request.query);
+      return { days: await account.usage(query.from, query.to) };
+    });
+    app.post(engineInternalRoutes.supportSession.path, async (request) => {
+      const body = supportSessionBodySchema.parse(request.body);
+      const session = await account.supportSession({
+        operator: body.operator,
+        reason: body.reason,
+        ttlSeconds: body.ttl_seconds,
+      });
+      return { login_url: session.loginUrl, expires_at: session.expiresAt.toISOString() };
+    });
+    app.post(engineInternalRoutes.announcements.path, async (request) => {
+      await account.replaceAnnouncements(announcementsBodySchema.parse(request.body));
       return { ok: true as const };
     });
   }

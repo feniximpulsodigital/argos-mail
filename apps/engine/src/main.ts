@@ -1,13 +1,19 @@
+import { SmtpSendingAdapter } from '@argos/email';
 import { checkDatabase, createPool, loggerOptions, PgNonceStore } from '@argos/server-kit';
 import { systemClock } from '@argos/shared/dates';
 import pino from 'pino';
+import { z } from 'zod';
 import { loadConfig } from './config.ts';
-import { ConsoleAuthService } from './console/auth-service.ts';
+import { createServices, internalAccountOf } from './context.ts';
 import { createDatabase, migrateEngine } from './db/client.ts';
 import { buildInternalApp } from './internal/internal-app.ts';
+import { runDailyMaintenance, type MasterLink } from './jobs/daily.ts';
+import { PgBossQueue, QUEUES } from './jobs/queue.ts';
+import { AdapterSystemMailer, NullSystemMailer, type SystemMailer } from './mail/system-mail.ts';
 import { buildPublicApp } from './public-app.ts';
-import { SiloService } from './silo/bootstrap.ts';
 import { startHeartbeat } from './silo/heartbeat.ts';
+
+const importJobSchema = z.object({ import_id: z.uuid() });
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'engine' });
@@ -19,29 +25,69 @@ log.info('migrations aplicadas');
 
 const db = createDatabase(pool);
 const nonceStore = new PgNonceStore(pool);
-const silo = new SiloService(db, systemClock, config.PUBLIC_URL);
-
-const publicApp = await buildPublicApp({
-  version: config.ARGOS_VERSION,
-  logger: loggerOptions(config.LOG_LEVEL),
-  webRoot: config.WEB_ROOT,
-  console: {
-    auth: new ConsoleAuthService(db, systemClock, config.SESSION_TTL_HOURS),
-    cookieSecure: config.COOKIE_SECURE,
-  },
-  account: silo,
+const queue = new PgBossQueue(config.DATABASE_URL, (error) => {
+  log.error({ err: error }, 'erro na fila de jobs');
 });
+await queue.start();
+
+const mailer: SystemMailer = config.SMTP_URL
+  ? new AdapterSystemMailer(
+      new SmtpSendingAdapter(config.SMTP_URL),
+      { email: config.MAIL_FROM, name: config.MAIL_FROM_NAME },
+      config.TENANT_ID ?? 'dev',
+    )
+  : new NullSystemMailer();
+
+const services = createServices({
+  db,
+  clock: systemClock,
+  encryptionKey: config.SILO_ENCRYPTION_KEY,
+  mailer,
+  queue,
+  publicUrl: config.PUBLIC_URL,
+  sessionTtlHours: config.SESSION_TTL_HOURS,
+});
+
+const [currentSecret] = config.INTERNAL_API_SECRETS;
+const master: MasterLink | null =
+  config.MASTER_URL && config.TENANT_ID && currentSecret
+    ? { masterUrl: config.MASTER_URL, secret: currentSecret, tenantId: config.TENANT_ID }
+    : null;
+
+const runsHttp = config.ENGINE_ROLE !== 'worker';
+const runsWorkers = config.ENGINE_ROLE !== 'api';
+
+const publicApp = runsHttp
+  ? await buildPublicApp({
+      version: config.ARGOS_VERSION,
+      logger: loggerOptions(config.LOG_LEVEL),
+      webRoot: config.WEB_ROOT,
+      services,
+      cookieSecure: config.COOKIE_SECURE,
+    })
+  : null;
 const internalApp = buildInternalApp({
   version: config.ARGOS_VERSION,
   secrets: config.INTERNAL_API_SECRETS,
   nonceStore,
   checkDatabase: () => checkDatabase(pool),
-  bootstrap: (body) => silo.bootstrap(body),
-  silo,
+  bootstrap: (body) => services.silo.bootstrap(body),
+  silo: services.silo,
+  account: internalAccountOf(services),
+  queues: () => queue.health(),
   logger: loggerOptions(config.LOG_LEVEL),
 });
 
-await publicApp.listen({ host: config.HOST, port: config.PORT });
+if (runsWorkers) {
+  await queue.work(QUEUES.contactImport, (data) => services.imports.process(importJobSchema.parse(data).import_id));
+  await queue.work(QUEUES.dailyMaintenance, async () => {
+    const result = await runDailyMaintenance(services, master);
+    log.info(result, 'manutenção diária concluída');
+  });
+  await queue.schedule(QUEUES.dailyMaintenance, '15 3 * * *');
+}
+
+if (publicApp) await publicApp.listen({ host: config.HOST, port: config.PORT });
 await internalApp.listen({ host: config.HOST, port: config.INTERNAL_PORT });
 
 const purgeTimer = setInterval(() => {
@@ -51,21 +97,19 @@ const purgeTimer = setInterval(() => {
 }, 60_000);
 purgeTimer.unref();
 
-const [currentSecret] = config.INTERNAL_API_SECRETS;
-const stopHeartbeat =
-  config.MASTER_URL && config.TENANT_ID && currentSecret
-    ? startHeartbeat({
-        masterUrl: config.MASTER_URL,
-        secret: currentSecret,
-        tenantId: config.TENANT_ID,
-        version: config.ARGOS_VERSION,
-        intervalMs: config.HEARTBEAT_INTERVAL_SECONDS * 1000,
-        checkHealthy: async () => (await checkDatabase(pool)).ok,
-        onError: (error) => {
-          log.warn({ err: error }, 'falha ao enviar heartbeat ao master');
-        },
-      })
-    : () => undefined;
+const stopHeartbeat = master
+  ? startHeartbeat({
+      masterUrl: master.masterUrl,
+      secret: master.secret,
+      tenantId: master.tenantId,
+      version: config.ARGOS_VERSION,
+      intervalMs: config.HEARTBEAT_INTERVAL_SECONDS * 1000,
+      checkHealthy: async () => (await checkDatabase(pool)).ok,
+      onError: (error) => {
+        log.warn({ err: error }, 'falha ao enviar heartbeat ao master');
+      },
+    })
+  : () => undefined;
 
 let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
@@ -74,7 +118,8 @@ async function shutdown(signal: string): Promise<void> {
   log.info({ signal }, 'encerrando');
   clearInterval(purgeTimer);
   stopHeartbeat();
-  await Promise.allSettled([publicApp.close(), internalApp.close()]);
+  await Promise.allSettled([publicApp?.close(), internalApp.close()]);
+  await queue.stop();
   await pool.end();
 }
 
