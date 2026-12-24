@@ -114,7 +114,7 @@ Critérios de aceite:
   - o S3 de dev é o SeaweedFS (P2);
   - a toolbox `node:26` (`scripts/toolbox.sh`) supre a falta do Node 26 no host;
   - o `sharp` é removido por override do pnpm.
-- **Pendências:** `pnpm e2e` (entra com o primeiro fluxo E2E da Fase 2).
+- **Pendências:** `pnpm e2e` (entrou na Fase 2).
 
 ## Fase 2 — Master: núcleo
 
@@ -147,14 +147,40 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] Teste E2E: criar tenant em cortesia no master → `DockerLocalOrchestrator` sobe um silo real local →
-      `/internal/health` verde → bootstrap cria o owner → login no console do silo funciona.
-- [ ] Matar o provisionamento no meio e reexecutar continua do passo que falhou (teste de integração).
-- [ ] **Teste de contrato** do `EasypanelOrchestrator` contra o `openapi.json` do Easypanel (requisições
+- [x] Teste E2E: criar tenant em cortesia no master → `DockerLocalOrchestrator` sobe um silo real local →
+      `/internal/health` verde → bootstrap cria o owner → login no console do silo funciona (`pnpm e2e`).
+- [x] Matar o provisionamento no meio e reexecutar continua do passo que falhou (teste de integração).
+- [x] **Teste de contrato** do `EasypanelOrchestrator` contra o `openapi.json` do Easypanel (requisições
       geradas validadas pelo schema, com o arquivo versionado em `infra/easypanel/`).
-- [ ] Testes unitários da máquina de estados cobrindo todas as transições válidas e inválidas.
-- [ ] Mudança de preço de plano não altera tenants existentes (teste de integração).
-- [ ] Login sem 2FA é impossível (teste).
+- [x] Testes unitários da máquina de estados cobrindo todas as transições válidas e inválidas.
+- [x] Mudança de preço de plano não altera tenants existentes (teste de integração).
+- [x] Login sem 2FA é impossível (teste).
+
+### Resultado da Fase 2 (2026-12-24)
+
+- **Verificação:** `pnpm verify` verde (159 testes unitários; 36 de integração com PostgreSQL 18 real, 27 deles
+  do master) e `pnpm e2e` verde em ~35 s.
+- **E2E (`tools/e2e`, Playwright):** sobe o build de produção do master contra um banco descartável do compose,
+  cria o owner pela CLI e, no navegador: login + configuração do 2FA (o teste faz o papel do autenticador) →
+  cadastro de cliente em cortesia → o provisionamento sobe Postgres e engine reais no Docker → cliente "Ativo"
+  → o email de boas-vindas chega ao Mailpit → ativação da conta em `http://<slug>.localhost` (Traefik) → sair e
+  entrar de novo no console. Silos do E2E (prefixo `e2e-`) são removidos no fim; `E2E_KEEP_SILO=1` os mantém.
+  Roda também no CI, num job próprio.
+- **Onde estão os critérios:** máquina de estados em `apps/master/src/tenants/state-machine.test.ts`; preço,
+  planos e tenants em `tenants.int.test.ts`; 2FA, rate limit, CSRF, papéis e audit log somente inclusão em
+  `auth.int.test.ts`; provisionamento (falha, processo morto no meio, concorrência, capacidade, heartbeat,
+  alertas) em `provisioning.int.test.ts`; contrato do Easypanel em `easypanel.contract.test.ts`.
+- **Diferenças em relação às tarefas acima:**
+  - o heartbeat do engine vai para `/internal/heartbeat` (assinado com o segredo do silo), não para `/api`;
+  - o engine ganhou nesta fase o mínimo para o critério de aceite: `POST /internal/bootstrap` (idempotente),
+    ativação da conta por link de uso único e login no console com sessão, cookie `HttpOnly` e CSRF;
+  - helpers comuns (banco, senhas argon2id, TOTP, cofre de segredos, problem+json) foram para `packages/server-kit`.
+- **Limitações conhecidas (entram nas fases indicadas):**
+  - passos AWS do provisionamento são um adaptador fake até a Fase 5;
+  - o fim da cortesia (converter ou suspender) e toda a cobrança dependem do Asaas (Fase 3);
+  - suspender/limitar no engine (`/internal/suspension`, `/internal/limits`) chega com o produto, na Fase 4;
+  - o `EasypanelOrchestrator` passou no teste de contrato, mas três pontos só se confirmam num Easypanel real
+    (`docs/integracoes/easypanel.md`, seção "O que a especificação NÃO garante"), antes da Fase 10.
 
 ## Fase 3 — Master: Asaas e vendas
 

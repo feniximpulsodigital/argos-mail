@@ -38,6 +38,7 @@ packages/ui       Componentes React compartilhados (shadcn/ui + Tailwind) e i18n
 packages/server-kit  Helpers Fastify comuns: erros RFC 9457, logger com redação de segredos, SPA
 packages/config   Presets de tsconfig e Vitest (ESLint e Prettier ficam na raiz)
 tools/license-check  Verificação de licenças (ADR-0008)
+tools/e2e            Testes de ponta a ponta (Playwright) contra o compose de dev e silos reais
 scripts/toolbox.sh   Roda comandos num container node:26
 infra/            dev/ (compose), docker/ (Dockerfile dos apps), toolbox/; guias do Easypanel virão
 docs/             PLANO.md, ADRs, runbooks
@@ -78,10 +79,13 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 | `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                          |
 | `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                      |
 | `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                         |
+| `pnpm e2e`                                                                  | E2E (Playwright): constrói a imagem do engine e o master, sobe um silo real; exige `pnpm dev:infra`            |
+| `pnpm --filter @argos/master user:create -- --email … --name …`             | Cria um usuário do master (senha em `ARGOS_NEW_USER_PASSWORD` ou gerada); o 2FA é feito no 1º login            |
+| `pnpm --filter @argos/master db:generate`                                   | Gera migration Drizzle do master (aplicada no boot do master)                                                  |
 | `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                             |
 | `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                |
 
-Ainda não existem (entram nas fases indicadas): `pnpm e2e` com Playwright (Fase 2) e `pnpm seed` (Fases 2 e 4).
+Ainda não existe (entra na Fase 4): `pnpm seed`. Os 3 planos padrão do master são semeados no boot.
 
 ## 5. Convenções
 
