@@ -7,7 +7,7 @@
 import { toCalendarDate, type Clock } from '@argos/shared/dates';
 import type { DailyUsage, LimitsBody } from '@argos/shared/internal-api';
 import { problems } from '@argos/server-kit';
-import { and, asc, count, eq, gte, isNull, lte } from 'drizzle-orm';
+import { and, asc, count, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { Database, DbExecutor } from '../db/client.ts';
 import { contacts, limitNotices, usageDaily, users, workspaces } from '../db/schema.ts';
 import { systemEmails, type SystemMailer } from '../mail/system-mail.ts';
@@ -133,6 +133,42 @@ export class UsageService {
       }
     }
     return sent;
+  }
+
+  /** Soma envios aceitos pelo provedor, bounces e reclamações no dia (somente incremento). */
+  async recordSending(counts: { sent?: number; bounces?: number; complaints?: number }): Promise<void> {
+    const date = toCalendarDate(this.#deps.clock.now());
+    const sent = counts.sent ?? 0;
+    const bounces = counts.bounces ?? 0;
+    const complaints = counts.complaints ?? 0;
+    await this.#deps.db
+      .insert(usageDaily)
+      .values({ date, emailsSent: sent, bounces, complaints })
+      .onConflictDoUpdate({
+        target: usageDaily.date,
+        set: {
+          emailsSent: sql`${usageDaily.emailsSent} + ${sent}`,
+          bounces: sql`${usageDaily.bounces} + ${bounces}`,
+          complaints: sql`${usageDaily.complaints} + ${complaints}`,
+          updatedAt: this.#deps.clock.now(),
+        },
+      });
+  }
+
+  /** Emails do mês: com excedente desligado, o limite do plano é rígido. */
+  async ensureEmailQuota(adding: number): Promise<void> {
+    const settings = await this.settings();
+    if (!settings || settings.overage_enabled) return;
+    const limit = settings.limits.emails_per_month;
+    if (limit === null) return;
+    const used = await this.#emailsThisMonth();
+    if (used + adding > limit) {
+      throw problems.planLimit(
+        'emails_per_month',
+        `Sua conta já enviou ${used.toLocaleString('pt-BR')} de ${limit.toLocaleString('pt-BR')} emails do plano neste mês.`,
+        limit,
+      );
+    }
   }
 
   /** Grava a fotografia do dia (contadores absolutos; envios somam pelo `recordSent`). */

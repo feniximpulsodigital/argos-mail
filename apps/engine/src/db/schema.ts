@@ -1,4 +1,4 @@
-import type { LimitsBody, OpenInvoice } from '@argos/shared/internal-api';
+import type { DnsRecord, LimitsBody, OpenInvoice } from '@argos/shared/internal-api';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -164,6 +164,13 @@ export const workspaces = pgTable('workspaces', {
   /** Turnstile do formulário público de inscrição (opcional): chave do site e segredo cifrado. */
   turnstileSiteKey: text(),
   turnstileSecretEnc: text(),
+  /** Rastreamento (seção 5.9): abertura e clique ligados separadamente. */
+  trackOpens: boolean().notNull().default(true),
+  trackClicks: boolean().notNull().default(true),
+  /** Contato sem consentimento registrado (nulo nos campos dele): rastrear ou não. */
+  trackWithoutConsent: boolean().notNull().default(true),
+  /** Domínio de rastreamento próprio (CNAME para o console); nulo = URL pública do silo. */
+  trackingDomain: text(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
@@ -495,4 +502,245 @@ export const usageDaily = pgTable('usage_daily', {
   mcpToolCalls: integer().notNull().default(0),
   reportedAt: timestamp({ withTimezone: true }),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Envio (seção 5.6 a 5.9): domínios, remetentes, templates, notificações transacionais, mensagens
+
+export interface DnsSnapshot {
+  nameservers: string[];
+  /** Gerenciador do DNS reconhecido pelos NS (ex.: "Cloudflare"); nulo = desconhecido. */
+  provider: string | null;
+  mx: string[];
+  spf: string | null;
+  dmarc: string | null;
+  checkedAt: string;
+}
+
+/** Domínios de envio da conta (valem para todos os workspaces); o registro global fica no master. */
+export const sendingDomains = pgTable('sending_domains', {
+  id: uuid().primaryKey(),
+  domain: text().notNull().unique(),
+  mailFromDomain: text().notNull(),
+  region: text().notNull(),
+  records: jsonb().$type<DnsRecord[]>().notNull(),
+  dns: jsonb().$type<DnsSnapshot>(),
+  status: text().$type<'pending' | 'verified' | 'failed'>().notNull().default('pending'),
+  dkimStatus: text().notNull().default('pending'),
+  mailFromStatus: text().notNull().default('pending'),
+  verifiedAt: timestamp({ withTimezone: true }),
+  lastCheckedAt: timestamp({ withTimezone: true }),
+  createdByUserId: uuid(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Remetentes de um workspace: qualquer endereço de um domínio verificado da conta. */
+export const senders = pgTable(
+  'senders',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    domainId: uuid()
+      .notNull()
+      .references(() => sendingDomains.id, { onDelete: 'cascade' }),
+    email: text().notNull(),
+    name: text().notNull(),
+    replyTo: text(),
+    isDefault: boolean().notNull().default(false),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('senders_workspace_email_idx').on(table.workspaceId, table.email)],
+);
+
+export type TemplateCategory = 'marketing' | 'transactional' | 'system';
+
+export const templates = pgTable(
+  'templates',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    category: text().$type<TemplateCategory>().notNull(),
+    currentVersion: integer().notNull().default(1),
+    archivedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('templates_workspace_idx').on(table.workspaceId, table.name)],
+);
+
+/** Cada gravação cria uma versão nova (somente inclusão); a mensagem aponta a versão usada. */
+export const templateVersions = pgTable(
+  'template_versions',
+  {
+    id: uuid().primaryKey(),
+    templateId: uuid()
+      .notNull()
+      .references(() => templates.id, { onDelete: 'cascade' }),
+    version: integer().notNull(),
+    subject: text().notNull(),
+    preheader: text().notNull().default(''),
+    editor: text().$type<'blocks' | 'mjml'>().notNull(),
+    document: jsonb().$type<Record<string, unknown>>(),
+    mjml: text(),
+    /** Texto puro escrito à mão; nulo = gerado automaticamente. */
+    text: text(),
+    /** HTML final (MJML já convertido), com Liquid ainda por renderizar. */
+    compiledHtml: text().notNull(),
+    compiledText: text().notNull(),
+    createdByUserId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('template_versions_template_version_idx').on(table.templateId, table.version)],
+);
+
+/** Notificação transacional configurada: template + remetente + rastreamento, chamada pela chave. */
+export const transactionalNotifications = pgTable(
+  'transactional_notifications',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    key: text().notNull(),
+    name: text().notNull(),
+    description: text(),
+    templateId: uuid()
+      .notNull()
+      .references(() => templates.id),
+    senderId: uuid()
+      .notNull()
+      .references(() => senders.id),
+    trackOpens: boolean().notNull().default(true),
+    trackClicks: boolean().notNull().default(true),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('transactional_notifications_key_idx').on(table.workspaceId, table.key)],
+);
+
+export type MessageStream = 'transactional' | 'marketing' | 'system';
+export type MessageStatus =
+  'queued' | 'sent' | 'delivered' | 'bounced' | 'complained' | 'rejected' | 'failed' | 'suppressed';
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    stream: text().$type<MessageStream>().notNull(),
+    contactId: uuid().references(() => contacts.id, { onDelete: 'set null' }),
+    notificationId: uuid(),
+    templateId: uuid(),
+    templateVersion: integer(),
+    /** Id informado pelo cliente para idempotência (único por workspace). */
+    externalId: text(),
+    fromEmail: text().notNull(),
+    fromName: text(),
+    replyTo: text(),
+    toEmail: text().notNull(),
+    subject: text().notNull(),
+    status: text().$type<MessageStatus>().notNull(),
+    providerMessageId: text(),
+    error: text(),
+    attempts: integer().notNull().default(0),
+    trackOpens: boolean().notNull().default(false),
+    trackClicks: boolean().notNull().default(false),
+    metadata: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp({ withTimezone: true }),
+    deliveredAt: timestamp({ withTimezone: true }),
+    openedAt: timestamp({ withTimezone: true }),
+    clickedAt: timestamp({ withTimezone: true }),
+    bouncedAt: timestamp({ withTimezone: true }),
+    complainedAt: timestamp({ withTimezone: true }),
+    failedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('messages_workspace_external_idx').on(table.workspaceId, table.externalId),
+    uniqueIndex('messages_provider_idx').on(table.providerMessageId),
+    index('messages_workspace_created_idx').on(table.workspaceId, table.createdAt),
+    index('messages_contact_idx').on(table.contactId),
+  ],
+);
+
+export interface StoredAttachment {
+  filename: string;
+  content_type: string;
+  /** Base64. */
+  content: string;
+  content_id?: string;
+  disposition: 'attachment' | 'inline';
+}
+
+/**
+ * Conteúdo renderizado de uma mensagem. Os anexos ficam cifrados e são apagados depois do envio;
+ * o HTML fica para a prévia no histórico.
+ */
+export const messagePayloads = pgTable('message_payloads', {
+  messageId: uuid()
+    .primaryKey()
+    .references(() => messages.id, { onDelete: 'cascade' }),
+  html: text().notNull(),
+  text: text().notNull(),
+  cc: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  bcc: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  headers: jsonb().$type<Record<string, string>>().notNull().default({}),
+  /** URLs originais dos links rastreados (o índice vai no link assinado). */
+  links: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  attachmentsEnc: text(),
+});
+
+export type MessageEventKind =
+  | 'sent'
+  | 'delivered'
+  | 'bounce'
+  | 'soft_bounce'
+  | 'complaint'
+  | 'reject'
+  | 'delivery_delay'
+  | 'rendering_failure'
+  | 'open'
+  | 'click'
+  | 'failed';
+
+export const messageEvents = pgTable(
+  'message_events',
+  {
+    id: uuid().primaryKey(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    workspaceId: uuid().notNull(),
+    kind: text().$type<MessageEventKind>().notNull(),
+    data: jsonb().$type<Record<string, unknown>>(),
+    occurredAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('message_events_message_idx').on(table.messageId, table.occurredAt),
+    index('message_events_workspace_kind_idx').on(table.workspaceId, table.kind, table.occurredAt),
+  ],
+);
+
+/** Mensagens SNS já processadas (o SNS entrega pelo menos uma vez). */
+export const snsReceipts = pgTable('sns_receipts', {
+  messageId: text().primaryKey(),
+  receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });

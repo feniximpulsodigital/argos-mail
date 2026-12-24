@@ -3,9 +3,21 @@
  * destinatário. Liquid escapa HTML por padrão no corpo; filtro desconhecido ou sintaxe inválida é
  * erro que bloqueia o envio e aparece na prévia.
  */
+import { createRequire } from 'node:module';
 import { Liquid, LiquidError } from 'liquidjs';
-import mjml2html from 'mjml';
 import { documentToMjml, documentToText, type TemplateDocument } from './blocks.ts';
+
+/** Tipos mínimos do mjml 5 (o pacote não publica tipos): só o que o Argos Mail usa. */
+interface MjmlError {
+  line: number;
+  message: string;
+}
+type Mjml2Html = (
+  input: string,
+  options?: { validationLevel?: 'strict' | 'soft' | 'skip'; keepComments?: boolean; ignoreIncludes?: boolean },
+) => Promise<{ html: string; errors: MjmlError[] }>;
+// Carregado por require: sem tipos publicados, o import ESM exigiria uma declaração global de módulo.
+const mjml2html = createRequire(import.meta.url)('mjml') as Mjml2Html;
 
 export interface TemplateIssue {
   /** Onde: assunto, preheader, corpo HTML, texto ou MJML. */

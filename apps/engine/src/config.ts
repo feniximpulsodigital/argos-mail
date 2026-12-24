@@ -41,13 +41,34 @@ const envSchema = z.object({
   /** Chave AES-256 do silo (32 bytes em base64url) que cifra segredos no banco do silo (ADR-0012). */
   SILO_ENCRYPTION_KEY: z.string().min(43),
   /**
-   * SMTP dos emails de sistema (código de acesso, convite, confirmação de inscrição). Só para dev e
-   * testes (Mailpit, `smtp://localhost:1025`); em produção o envio sai pelo SES da plataforma (Fase 5).
-   * Vazio = não envia (o link de ativação continua indo pelo master).
+   * SMTP de dev e testes (Mailpit, `smtp://localhost:1025`): emails de sistema e, sem SES, também os
+   * envios dos clientes. Em produção fica vazio: emails de sistema saem pelo master e os envios pelo SES.
    */
   SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_FROM: z.email().default('nao-responda@argosmail.com.br'),
   MAIL_FROM_NAME: z.string().default('Argos Mail'),
+  /**
+   * Envio pelo SES da plataforma (definido pelo master no provisionamento). Sem estas variáveis, o
+   * envio sai pelo SMTP_URL (Mailpit em dev); sem nenhum dos dois, não há provedor (a API responde 400).
+   */
+  SES_REGION: z.string().min(1).optional(),
+  SES_TENANT_NAME: z.string().min(1).optional(),
+  SES_CONFIGURATION_SET: z.string().min(1).optional(),
+  SES_ACCESS_KEY_ID: z.string().min(1).optional(),
+  SES_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  /** Tópicos SNS aceitos no endpoint de eventos (separados por vírgula). */
+  SNS_TOPIC_ARNS: z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? '')
+        .split(',')
+        .map((arn) => arn.trim())
+        .filter(Boolean),
+    ),
+  /** Envios simultâneos por processo, por fila. */
+  SEND_CONCURRENCY_TRANSACTIONAL: z.coerce.number().int().min(1).max(50).default(4),
+  SEND_CONCURRENCY_MARKETING: z.coerce.number().int().min(1).max(50).default(2),
   /** Cookie de sessão com `Secure`. Só desligue em desenvolvimento local sem HTTPS. */
   COOKIE_SECURE: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),

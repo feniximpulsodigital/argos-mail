@@ -3,6 +3,7 @@
  * assistente de IA (fases seguintes) recebem estes mesmos objetos: a regra de negócio, a checagem de
  * permissão e o audit log ficam só nos services.
  */
+import type { SendingAdapter, SnsVerifier } from '@argos/email';
 import type { CaptchaVerifier } from '@argos/server-kit';
 import { TurnstileVerifier } from '@argos/server-kit';
 import type { Clock } from '@argos/shared/dates';
@@ -23,6 +24,18 @@ import type { SystemMailer } from './mail/system-mail.ts';
 import { SiloKeys } from './security/keys.ts';
 import { SiloService } from './silo/bootstrap.ts';
 import type { MasterClient } from './silo/master-client.ts';
+import { MessagesService } from './messages/service.ts';
+import type { DnsResolver } from './sending/dns.ts';
+import { systemResolver } from './sending/dns.ts';
+import { Dispatcher } from './sending/dispatcher.ts';
+import { DomainsService, type DomainRegistry } from './sending/domains.ts';
+import { SesEventsService } from './sending/events.ts';
+import { SendingHealthService } from './sending/health.ts';
+import { SendersService } from './sending/senders.ts';
+import { CircuitBreaker, PriorityRateLimiter, type LimiterClock } from './sending/throttle.ts';
+import { TrackingService } from './sending/tracking.ts';
+import { TemplatesService } from './templates/service.ts';
+import { TransactionalService } from './transactional/service.ts';
 import { UsageService } from './usage/service.ts';
 import { WorkspacesService } from './workspaces/service.ts';
 
@@ -38,6 +51,17 @@ export interface ServiceDeps {
   master?: MasterClient | null;
   /** Verificador do captcha a partir do segredo do workspace (padrão: Turnstile real). */
   captcha?: (secret: string) => CaptchaVerifier;
+  /** Envio: adaptador (SES em produção, SMTP/Mailpit em dev; nulo = sem provedor) e o tenant. */
+  sending?: { adapter: SendingAdapter | null; tenantId: string };
+  /** Registro de domínios (o master; em dev sem master, um registro local). */
+  domainRegistry?: DomainRegistry | null;
+  dnsResolver?: DnsResolver;
+  /** Validação dos eventos do SES pelo SNS; nulo = endpoint desligado. */
+  snsVerifier?: SnsVerifier | null;
+  /** Relógio do limitador de ritmo (testes). */
+  limiterClock?: LimiterClock;
+  /** `fetch` da confirmação da assinatura do SNS (testes). */
+  fetch?: typeof fetch;
 }
 
 export function createServices(deps: ServiceDeps) {
@@ -51,6 +75,31 @@ export function createServices(deps: ServiceDeps) {
   const lists = new ListsService({ db, clock, suppressions, mailer, publicUrl });
   const silo = new SiloService(db, clock, publicUrl);
   const workspaces = new WorkspacesService({ db, clock, keys, mailer, usage, publicUrl });
+  const runtime = deps.sending ?? { adapter: null, tenantId: 'dev' };
+  const senders = new SendersService(db, clock);
+  const templates = new TemplatesService(db, clock);
+  const messages = new MessagesService({ db, clock, keys, queue: deps.queue });
+  const limiter = new PriorityRateLimiter(1, deps.limiterClock);
+  const dispatcher = new Dispatcher({
+    db,
+    clock,
+    keys,
+    suppressions,
+    usage,
+    queue: deps.queue,
+    runtime,
+    limiter,
+    breaker: new CircuitBreaker(),
+  });
+  const domains = new DomainsService({
+    db,
+    clock,
+    registry: deps.domainRegistry === undefined ? (deps.master ?? null) : deps.domainRegistry,
+    resolver: deps.dnsResolver ?? systemResolver,
+    mailer,
+    usage,
+    publicUrl,
+  });
   return {
     db,
     clock,
@@ -65,6 +114,35 @@ export function createServices(deps: ServiceDeps) {
     contacts,
     lists,
     workspaces,
+    runtime,
+    domains,
+    senders,
+    templates,
+    messages,
+    limiter,
+    dispatcher,
+    transactional: new TransactionalService({
+      db,
+      clock,
+      contacts,
+      suppressions,
+      senders,
+      templates,
+      messages,
+      usage,
+      runtime,
+      publicUrl,
+    }),
+    sesEvents: new SesEventsService({
+      db,
+      clock,
+      suppressions,
+      usage,
+      verifier: deps.snsVerifier ?? null,
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    }),
+    tracking: new TrackingService(db, clock, keys),
+    sendingHealth: new SendingHealthService(db, clock, messages),
     auth: new AuthService({ db, clock, keys, mailer, sessionTtlHours: deps.sessionTtlHours }),
     apiKeys: new ApiKeysService(db, clock),
     audit: new AuditService(db),

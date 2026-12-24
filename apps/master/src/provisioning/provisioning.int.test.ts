@@ -506,6 +506,19 @@ describe('domínios de envio (engine → master) e pausa do envio', () => {
     expect(taken.statusCode).toBe(200);
   });
 
+  it('retransmite o email de sistema do silo pela identidade da plataforma', async () => {
+    const before = h.mailer.sent.length;
+    const response = await internal(secretA, '/internal/system-emails', {
+      tenant_id: tenantA,
+      to: 'pessoa@cliente.test',
+      subject: 'Seu código de acesso: 123456',
+      text: 'Use o código 123456.',
+      html: '<p>Use o código 123456.</p>',
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(h.mailer.sent.slice(before)).toEqual([expect.objectContaining({ to: 'pessoa@cliente.test' })]);
+  });
+
   it('pausa e retoma o envio com motivo; financeiro não pode', async () => {
     const finance = await loginAs(h, { email: 'financeiro-envio@argos.test', role: 'financeiro' });
     const denied = await finance.request('POST', `/api/tenants/${tenantA}/sending-pause`, {

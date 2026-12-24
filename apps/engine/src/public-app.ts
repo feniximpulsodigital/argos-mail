@@ -6,6 +6,7 @@ import { registerConsoleRoutes } from './console/routes.ts';
 import type { Services } from './context.ts';
 import { registerSessionHook } from './http/actor.ts';
 import { registerPublicPages } from './public-pages/routes.ts';
+import { registerSendingPublicRoutes } from './sending/routes.ts';
 import { registerAccountGate } from './silo/account-gate.ts';
 import { registerV1Routes } from './v1/routes.ts';
 
@@ -40,7 +41,7 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
   const app = Fastify({ logger: options.logger ?? false, trustProxy: true, routerOptions: { maxParamLength: 1000 } });
   await registerSpaAndProblems(app, {
     webRoot: options.webRoot,
-    apiPrefixes: ['/v1/', '/internal/', '/mcp', '/console-api/', '/public/', '/p/'],
+    apiPrefixes: ['/v1/', '/internal/', '/mcp', '/console-api/', '/public/', '/p/', '/t/', '/webhooks/'],
   });
   await app.register(fastifyCookie);
   await app.register(fastifyRateLimit, { global: false });
@@ -56,6 +57,7 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
     registerConsoleRoutes(app, services, options.cookieSecure ?? true, limits.credentials);
     registerV1Routes(app, services, limits.v1);
     registerPublicPages(app, services, { actions: limits.publicActions, pages: limits.publicPages });
+    registerSendingPublicRoutes(app, services);
   }
   return app;
 }

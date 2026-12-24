@@ -2,6 +2,8 @@
  * Ambiente de integração do engine: PostgreSQL 18 real (Testcontainers), services reais, emails em
  * memória e fila que executa na hora. Ajudantes para assinar chamadas internas e entrar no console.
  */
+import { createSign, generateKeyPairSync } from 'node:crypto';
+import { MemorySendingAdapter, snsStringToSign, SnsVerifier, type SnsMessage } from '@argos/email';
 import {
   base32Decode,
   checkDatabase,
@@ -22,6 +24,29 @@ import { buildInternalApp } from '../internal/internal-app.ts';
 import { InlineQueue, QUEUES } from '../jobs/queue.ts';
 import { MemorySystemMailer } from '../mail/system-mail.ts';
 import { buildPublicApp } from '../public-app.ts';
+import type { DnsResolver } from '../sending/dns.ts';
+import { LocalDomainRegistry } from '../sending/domains.ts';
+
+export const SNS_TOPIC = 'arn:aws:sns:sa-east-1:123456789012:argos-cliente';
+const SNS_CERT_URL = 'https://sns.sa-east-1.amazonaws.com/SimpleNotificationService-teste.pem';
+
+/** DNS falso e editável: nome → registros. */
+export class FakeResolver implements DnsResolver {
+  ns = new Map<string, string[]>();
+  mx = new Map<string, { exchange: string; priority: number }[]>();
+  txt = new Map<string, string[][]>();
+  cname = new Map<string, string[]>();
+  #get<T>(map: Map<string, T[]>, name: string): Promise<T[]> {
+    const value = map.get(name);
+    return value
+      ? Promise.resolve(value)
+      : Promise.reject(Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' }));
+  }
+  resolveNs = (name: string) => this.#get(this.ns, name);
+  resolveMx = (name: string) => this.#get(this.mx, name);
+  resolveTxt = (name: string) => this.#get(this.txt, name);
+  resolveCname = (name: string) => this.#get(this.cname, name);
+}
 
 export const INTERNAL_SECRET = 'segredo-interno-de-teste-com-32-caracteres';
 export const TENANT_ID = '0190a000-0000-7000-8000-0000000000aa';
@@ -79,6 +104,16 @@ export interface EngineHarness {
   services: Services;
   mailer: MemorySystemMailer;
   queue: InlineQueue;
+  /** Envios dos clientes (o "provedor" em memória). */
+  adapter: MemorySendingAdapter;
+  registry: LocalDomainRegistry;
+  resolver: FakeResolver;
+  /** URLs de confirmação do SNS que o engine chamou. */
+  snsFetched: string[];
+  /** Mensagem SNS assinada com a chave de teste (o verificador do harness confia nela). */
+  snsSign(
+    message: Omit<SnsMessage, 'Signature' | 'SignatureVersion' | 'SigningCertURL' | 'TopicArn'> & { TopicArn?: string },
+  ): SnsMessage;
   publicApp: FastifyInstance;
   internal: FastifyInstance;
   /** Chamada assinada à API interna (como o master faz). */
@@ -113,6 +148,12 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
   const clock = fixedClock(options.now ?? '2026-12-20T12:00:00Z');
   const mailer = new MemorySystemMailer();
   const queue = new InlineQueue();
+  const adapter = new MemorySendingAdapter();
+  const registry = new LocalDomainRegistry();
+  const resolver = new FakeResolver();
+  const snsKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const snsPem = snsKeys.publicKey.export({ type: 'spki', format: 'pem' });
+  const snsFetched: string[] = [];
   const services = createServices({
     db,
     clock,
@@ -122,8 +163,21 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
     publicUrl: PUBLIC_URL,
     sessionTtlHours: 24,
     captcha: () => ({ verify: (token: string) => Promise.resolve(token === 'captcha-ok') }),
+    sending: { adapter, tenantId: TENANT_ID },
+    domainRegistry: registry,
+    dnsResolver: resolver,
+    snsVerifier: new SnsVerifier({ topicArns: [SNS_TOPIC], fetchCertificate: () => Promise.resolve(snsPem) }),
+    fetch: (input) => {
+      snsFetched.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      return Promise.resolve(new Response('<ConfirmSubscriptionResponse/>', { status: 200 }));
+    },
   });
   queue.on(QUEUES.contactImport, (data) => services.imports.process((data as { import_id: string }).import_id));
+  const dispatch = async (data: object) => {
+    await services.dispatcher.dispatch((data as { message_id: string }).message_id);
+  };
+  queue.on(QUEUES.sendTransactional, dispatch);
+  queue.on(QUEUES.sendMarketing, dispatch);
 
   const internal = buildInternalApp({
     version: 'test',
@@ -190,6 +244,22 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
     services,
     mailer,
     queue,
+    adapter,
+    registry,
+    resolver,
+    snsFetched,
+    snsSign(message) {
+      const draft: SnsMessage = {
+        TopicArn: SNS_TOPIC,
+        ...message,
+        SignatureVersion: '2',
+        SigningCertURL: SNS_CERT_URL,
+        Signature: '',
+      };
+      const signer = createSign('RSA-SHA256');
+      signer.update(snsStringToSign(draft));
+      return { ...draft, Signature: signer.sign(snsKeys.privateKey, 'base64') };
+    },
     publicApp,
     internal,
     signed,

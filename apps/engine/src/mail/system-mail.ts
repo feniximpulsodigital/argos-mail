@@ -86,6 +86,33 @@ export const systemEmails = {
       ],
       { label: 'Ver plano e uso', url: input.url },
     ),
+  domainVerified: (to: string, input: { domain: string; url: string }) =>
+    compose(
+      to,
+      `Pronto: o domínio ${input.domain} já pode enviar emails`,
+      [
+        `Os registros de DNS de ${input.domain} foram conferidos e estão corretos.`,
+        'Agora cadastre os remetentes (por exemplo contato@ ou newsletter@) e faça um envio de teste.',
+      ],
+      { label: 'Cadastrar remetentes', url: input.url },
+    ),
+  dnsInstructions: (
+    to: string,
+    input: {
+      domain: string;
+      requester: string;
+      records: readonly { type: string; name: string; value: string; priority?: number | undefined }[];
+    },
+  ) =>
+    compose(to, `Registros de DNS para enviar emails com ${input.domain}`, [
+      `${input.requester} pediu para adicionar os registros abaixo no DNS de ${input.domain}, para enviar emails pelo Argos Mail.`,
+      'Eles não mudam o recebimento de email do domínio: o MAIL FROM fica num subdomínio próprio.',
+      ...input.records.map(
+        (record) =>
+          `${record.type} · ${record.name} → ${record.priority !== undefined ? `${String(record.priority)} ` : ''}${record.value}`,
+      ),
+      'Depois de publicados, a verificação é automática (pode levar de alguns minutos a algumas horas).',
+    ]),
 };
 
 export interface SystemMailer {
@@ -109,6 +136,19 @@ export class AdapterSystemMailer implements SystemMailer {
       { from: this.#from, to: [{ email: email.to }], subject: email.subject, text: email.text, html: email.html },
       { tenantId: this.#tenantId, stream: 'transactional' },
     );
+  }
+}
+
+/** Produção: o master envia com a identidade da plataforma (o silo não tem credencial para ela). */
+export class MasterRelaySystemMailer implements SystemMailer {
+  readonly #master: { sendSystemEmail(email: SystemEmail): Promise<void> };
+
+  constructor(master: { sendSystemEmail(email: SystemEmail): Promise<void> }) {
+    this.#master = master;
+  }
+
+  send(email: SystemEmail): Promise<void> {
+    return this.#master.sendSystemEmail(email);
   }
 }
 

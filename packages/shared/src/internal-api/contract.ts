@@ -317,6 +317,19 @@ export const sendingDomainStatusSchema = z.object({
 export type SendingDomainStatus = z.infer<typeof sendingDomainStatusSchema>;
 
 /**
+ * Emails de sistema do silo (código de acesso, convites, confirmação de inscrição) em produção: saem
+ * pelo master, com a identidade da plataforma (`mail.argosmail.com.br`), não pela credencial do silo.
+ */
+export const systemEmailBodySchema = z.object({
+  tenant_id: z.uuid(),
+  to: z.email(),
+  subject: z.string().min(1).max(300),
+  text: z.string().max(100_000),
+  html: z.string().max(300_000),
+});
+export type SystemEmailBody = z.infer<typeof systemEmailBodySchema>;
+
+/**
  * Rotas do master chamadas pelos engines. Assinadas com o segredo do silo; o master acha o segredo
  * pelo `tenant_id` do corpo antes de conferir a assinatura.
  */
@@ -346,6 +359,12 @@ export const masterInternalRoutes = {
     path: '/internal/sending-domain-checks',
     body: sendingDomainBodySchema,
     response: sendingDomainStatusSchema,
+  },
+  systemEmail: {
+    method: 'POST',
+    path: '/internal/system-emails',
+    body: systemEmailBodySchema,
+    response: emptyResponse,
   },
   removeSendingDomain: {
     method: 'POST',

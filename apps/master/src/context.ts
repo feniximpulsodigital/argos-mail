@@ -84,6 +84,7 @@ export interface Services {
   support: SupportService;
   announcements: AnnouncementsService;
   sending: SendingService;
+  mailer: Mailer;
 }
 
 export function createServices(deps: ServiceDeps): Services {
@@ -189,6 +190,7 @@ export function createServices(deps: ServiceDeps): Services {
     checkout,
     support: new SupportService(db, silos),
     sending: new SendingService({ db, clock, aws: deps.aws }),
+    mailer,
     announcements: new AnnouncementsService({
       db,
       clock,

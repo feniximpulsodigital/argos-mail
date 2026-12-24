@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, fixedClock, parseCalendarDate, toCalendarDate } from './dates.ts';
+import { addDays, daysBetween, fixedClock, parseCalendarDate, startOfCalendarDay, toCalendarDate } from './dates.ts';
 
 describe('toCalendarDate', () => {
   it('usa o dia de São Paulo, não o de UTC', () => {
@@ -45,5 +45,13 @@ describe('fixedClock', () => {
     expect(clock.now().toISOString()).toBe('2026-12-18T12:01:00.000Z');
     clock.set('2027-01-01T00:00:00Z');
     expect(clock.now().toISOString()).toBe('2027-01-01T00:00:00.000Z');
+  });
+});
+
+describe('startOfCalendarDay', () => {
+  it('devolve a meia-noite de São Paulo (UTC-3) do dia do instante', () => {
+    expect(startOfCalendarDay(new Date('2026-12-24T02:30:00Z')).toISOString()).toBe('2026-12-23T03:00:00.000Z');
+    expect(startOfCalendarDay(new Date('2026-12-24T03:00:00Z')).toISOString()).toBe('2026-12-24T03:00:00.000Z');
+    expect(startOfCalendarDay(new Date('2026-06-01T12:00:00Z'), 'UTC').toISOString()).toBe('2026-06-01T00:00:00.000Z');
   });
 });

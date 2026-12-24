@@ -10,6 +10,7 @@ import {
   heartbeatBodySchema,
   masterInternalRoutes,
   sendingDomainBodySchema,
+  systemEmailBodySchema,
   usageReportBodySchema,
   verifyRequest,
   type NonceStore,
@@ -23,6 +24,7 @@ import { silos, usageDaily } from '../db/schema.ts';
 import type { BillingService } from '../billing/service.ts';
 import type { AlertsService } from './alerts.ts';
 import type { SendingService } from '../sending/service.ts';
+import type { Mailer } from '../mail/mailer.ts';
 
 const OPEN_PAYMENT = new Set(['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS']);
 
@@ -42,6 +44,33 @@ export interface HeartbeatDeps {
   billing?: Pick<BillingService, 'overview'>;
   /** Domínios de envio (Fase 5); ausente nos testes que não usam. */
   sending?: SendingService;
+  /** Retransmite os emails de sistema dos silos (identidade da plataforma). */
+  mailer?: Mailer;
+  /** Emails de sistema por silo a cada 10 minutos (padrão 200). */
+  systemEmailsPer10Minutes?: number;
+}
+
+/** Janela deslizante simples em memória: protege a reputação da identidade da plataforma. */
+class SlidingWindow {
+  readonly #hits = new Map<string, number[]>();
+  readonly max: number;
+  readonly windowMs: number;
+
+  constructor(max: number, windowMs: number) {
+    this.max = max;
+    this.windowMs = windowMs;
+  }
+
+  allow(key: string, now: number): boolean {
+    const recent = (this.#hits.get(key) ?? []).filter((at) => now - at < this.windowMs);
+    if (recent.length >= this.max) {
+      this.#hits.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    this.#hits.set(key, recent);
+    return true;
+  }
 }
 
 export async function registerInternalRoutes(app: FastifyInstance, deps: HeartbeatDeps): Promise<void> {
@@ -146,6 +175,20 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Heartbe
         };
       });
     }
+    const mailer = deps.mailer;
+    if (mailer) {
+      const window = new SlidingWindow(deps.systemEmailsPer10Minutes ?? 200, 10 * 60_000);
+      scope.post(masterInternalRoutes.systemEmail.path, async (request) => {
+        const silo = await verifiedSilo(request, 'email de sistema');
+        const body = systemEmailBodySchema.parse(request.body);
+        if (!window.allow(silo.tenantId, deps.clock.now().getTime())) {
+          throw problems.tooManyRequests('Muitos emails de sistema deste silo; tente de novo em alguns minutos.');
+        }
+        await mailer.send({ to: body.to, subject: body.subject, text: body.text, html: body.html });
+        return { ok: true as const };
+      });
+    }
+
     // Domínios de envio: o master tem as credenciais da AWS e o registro global de domínios.
     const sending = deps.sending;
     if (sending) {

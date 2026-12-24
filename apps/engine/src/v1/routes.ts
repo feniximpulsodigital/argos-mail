@@ -18,6 +18,16 @@ import {
 import type { Services } from '../context.ts';
 import { v1Actor } from '../http/actor.ts';
 import { listInputSchema, listUpdateSchema, membersQuerySchema, subscribeSchema } from '../lists/service.ts';
+import { messageQuerySchema } from '../messages/service.ts';
+import { dnsInstructionsSchema, domainInputSchema } from '../sending/domains.ts';
+import { senderInputSchema, senderUpdateSchema } from '../sending/senders.ts';
+import { previewSchema, templateInputSchema, templateQuerySchema, templateUpdateSchema } from '../templates/service.ts';
+import {
+  notificationInputSchema,
+  notificationUpdateSchema,
+  templateTestSchema,
+  transactionalSendSchema,
+} from '../transactional/service.ts';
 
 const idParams = z.object({ id: z.uuid() });
 const pageQuery = z.object({
@@ -54,6 +64,9 @@ export function registerV1Routes(app: FastifyInstance, services: Services, perMi
       done(null, body);
     },
   );
+
+  // --- Envio: domínios, remetentes, templates, transacional, mensagens ----------------------
+  registerSendingV1(app, services, actor);
 
   // --- Workspace atual -----------------------------------------------------------------------
 
@@ -202,4 +215,123 @@ export function registerV1Routes(app: FastifyInstance, services: Services, perMi
     const query = pageQuery.parse(request.query);
     return services.audit.list(a, { workspaceId: a.workspaceId, cursor: query.cursor, limit: query.limit });
   });
+}
+
+/** Corpo grande só no envio transacional (anexos até 10 MB em base64). */
+const SEND_BODY_LIMIT = 15 * 1024 * 1024;
+
+function registerSendingV1(
+  app: FastifyInstance,
+  services: Services,
+  actor: (request: Parameters<typeof v1Actor>[1]) => ReturnType<typeof v1Actor>,
+): void {
+  const { domains, senders, templates, transactional, messages, sendingHealth } = services;
+
+  app.get('/v1/sending-domains', async (request) => ({ data: await domains.list(await actor(request)) }));
+  app.post('/v1/sending-domains', async (request, reply) => {
+    const created = await domains.create(await actor(request), domainInputSchema.parse(request.body));
+    return reply.status(201).send(created);
+  });
+  app.get('/v1/sending-domains/:id', async (request) =>
+    domains.get(await actor(request), idParams.parse(request.params).id),
+  );
+  /** Verifica agora (além da verificação automática a cada poucos minutos). */
+  app.post('/v1/sending-domains/:id/verifications', async (request) =>
+    domains.checkNow(await actor(request), idParams.parse(request.params).id),
+  );
+  /** "Enviar instruções para meu técnico": manda os registros por email. */
+  app.post('/v1/sending-domains/:id/dns-instructions', async (request, reply) => {
+    await domains.sendInstructions(
+      await actor(request),
+      idParams.parse(request.params).id,
+      dnsInstructionsSchema.parse(request.body),
+    );
+    return reply.status(202).send({ ok: true });
+  });
+  app.delete('/v1/sending-domains/:id', async (request, reply) => {
+    await domains.remove(await actor(request), idParams.parse(request.params).id);
+    return reply.status(204).send();
+  });
+
+  app.get('/v1/senders', async (request) => ({ data: await senders.list(await actor(request)) }));
+  app.post('/v1/senders', async (request, reply) => {
+    const created = await senders.create(await actor(request), senderInputSchema.parse(request.body));
+    return reply.status(201).send(created);
+  });
+  app.patch('/v1/senders/:id', async (request) =>
+    senders.update(await actor(request), idParams.parse(request.params).id, senderUpdateSchema.parse(request.body)),
+  );
+  app.delete('/v1/senders/:id', async (request, reply) => {
+    await senders.remove(await actor(request), idParams.parse(request.params).id);
+    return reply.status(204).send();
+  });
+
+  app.get('/v1/templates', async (request) => ({
+    data: await templates.list(await actor(request), templateQuerySchema.parse(request.query)),
+  }));
+  app.post('/v1/templates', async (request, reply) => {
+    const created = await templates.create(await actor(request), templateInputSchema.parse(request.body));
+    return reply.status(201).send(created);
+  });
+  app.get('/v1/templates/:id', async (request) =>
+    templates.get(await actor(request), idParams.parse(request.params).id),
+  );
+  /** Cada gravação cria uma versão nova. */
+  app.put('/v1/templates/:id', async (request) =>
+    templates.update(await actor(request), idParams.parse(request.params).id, templateUpdateSchema.parse(request.body)),
+  );
+  app.delete('/v1/templates/:id', async (request, reply) => {
+    await templates.remove(await actor(request), idParams.parse(request.params).id);
+    return reply.status(204).send();
+  });
+  app.get('/v1/templates/:id/versions', async (request) => ({
+    data: await templates.versions(await actor(request), idParams.parse(request.params).id),
+  }));
+  app.post('/v1/templates/:id/test-sends', async (request, reply) => {
+    const result = await transactional.sendTemplateTest(
+      await actor(request),
+      idParams.parse(request.params).id,
+      templateTestSchema.parse(request.body),
+    );
+    return reply.status(202).send(result);
+  });
+  /** Prévia (template gravado ou conteúdo do editor): erros de Liquid/MJML vêm em `errors`. */
+  app.post('/v1/template-previews', async (request) =>
+    templates.preview(await actor(request), previewSchema.parse(request.body)),
+  );
+
+  app.get('/v1/transactional-notifications', async (request) => ({
+    data: await transactional.list(await actor(request)),
+  }));
+  app.post('/v1/transactional-notifications', async (request, reply) => {
+    const created = await transactional.create(await actor(request), notificationInputSchema.parse(request.body));
+    return reply.status(201).send(created);
+  });
+  app.get('/v1/transactional-notifications/:id', async (request) =>
+    transactional.get(await actor(request), idParams.parse(request.params).id),
+  );
+  app.patch('/v1/transactional-notifications/:id', async (request) =>
+    transactional.update(
+      await actor(request),
+      idParams.parse(request.params).id,
+      notificationUpdateSchema.parse(request.body),
+    ),
+  );
+  app.delete('/v1/transactional-notifications/:id', async (request, reply) => {
+    await transactional.remove(await actor(request), idParams.parse(request.params).id);
+    return reply.status(204).send();
+  });
+
+  /** Envio transacional (seção 5.7). 202: a mensagem entrou na fila (ou já existia, com `duplicate`). */
+  app.post('/v1/transactional/send', { bodyLimit: SEND_BODY_LIMIT }, async (request, reply) => {
+    const result = await transactional.send(await actor(request), transactionalSendSchema.parse(request.body));
+    return reply.status(result.duplicate ? 200 : 202).send(result);
+  });
+
+  app.get('/v1/messages', async (request) =>
+    messages.list(await actor(request), messageQuerySchema.parse(request.query)),
+  );
+  app.get('/v1/messages/:id', async (request) => messages.get(await actor(request), idParams.parse(request.params).id));
+
+  app.get('/v1/sending-health', async (request) => sendingHealth.overview(await actor(request)));
 }

@@ -7,7 +7,20 @@ import { PgBoss } from 'pg-boss';
 export const QUEUES = {
   contactImport: 'contact-import',
   dailyMaintenance: 'daily-maintenance',
+  /** Envio: filas separadas; o transacional nunca espera uma campanha grande (seção 5.6). */
+  sendTransactional: 'send-transactional',
+  sendMarketing: 'send-marketing',
+  domainCheck: 'domain-check',
 } as const;
+
+/** Retentativa com backoff nas filas de envio; o "enviado" só conta o que o provedor aceitou. */
+const QUEUE_OPTIONS: Partial<
+  Record<QueueName, { retryLimit: number; retryDelay: number; retryBackoff?: boolean; expireInSeconds: number }>
+> = {
+  'send-transactional': { retryLimit: 6, retryDelay: 5, retryBackoff: true, expireInSeconds: 300 },
+  'send-marketing': { retryLimit: 6, retryDelay: 30, retryBackoff: true, expireInSeconds: 900 },
+  'domain-check': { retryLimit: 0, retryDelay: 0, expireInSeconds: 600 },
+};
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 export interface QueueHealth {
@@ -17,8 +30,13 @@ export interface QueueHealth {
   failed: number;
 }
 
+export interface SendJobOptions {
+  /** Adia o job (aquecimento, conta pausada). */
+  startAfterSeconds?: number;
+}
+
 export interface JobQueue {
-  send(name: QueueName, data: object): Promise<void>;
+  send(name: QueueName, data: object, options?: SendJobOptions): Promise<void>;
   health(): Promise<QueueHealth[]>;
 }
 
@@ -33,19 +51,36 @@ export class PgBossQueue implements JobQueue {
   async start(): Promise<void> {
     await this.boss.start();
     for (const name of Object.values(QUEUES)) {
-      await this.boss.createQueue(name, { retryLimit: 3, retryDelay: 30, expireInSeconds: 3600 });
+      await this.boss.createQueue(
+        name,
+        QUEUE_OPTIONS[name] ?? { retryLimit: 3, retryDelay: 30, expireInSeconds: 3600 },
+      );
     }
   }
 
-  async send(name: QueueName, data: object): Promise<void> {
-    await this.boss.send(name, data);
+  async send(name: QueueName, data: object, options: SendJobOptions = {}): Promise<void> {
+    await this.boss.send(name, data, {
+      ...(options.startAfterSeconds ? { startAfter: options.startAfterSeconds } : {}),
+    });
   }
 
-  /** Um job por vez por fila neste processo (a importação já trabalha em lotes). */
-  async work(name: QueueName, handler: (data: unknown) => Promise<void>): Promise<void> {
-    await this.boss.work<unknown>(name, { batchSize: 1 }, async (jobs) => {
-      for (const job of jobs) await handler(job.data);
-    });
+  /** Por padrão, um job por vez por fila neste processo (a importação já trabalha em lotes). */
+  async work(
+    name: QueueName,
+    handler: (data: unknown) => Promise<void>,
+    options: { concurrency?: number; pollingIntervalSeconds?: number } = {},
+  ): Promise<void> {
+    await this.boss.work<unknown>(
+      name,
+      {
+        batchSize: 1,
+        localConcurrency: options.concurrency ?? 1,
+        ...(options.pollingIntervalSeconds ? { pollingIntervalSeconds: options.pollingIntervalSeconds } : {}),
+      },
+      async (jobs) => {
+        for (const job of jobs) await handler(job.data);
+      },
+    );
   }
 
   async schedule(name: QueueName, cron: string): Promise<void> {
@@ -65,15 +100,37 @@ export class PgBossQueue implements JobQueue {
 /** Fila que executa na hora (testes e scripts). */
 export class InlineQueue implements JobQueue {
   readonly #handlers = new Map<string, (data: object) => Promise<void>>();
-  readonly sent: { name: QueueName; data: object }[] = [];
+  readonly sent: { name: QueueName; data: object; options: SendJobOptions }[] = [];
+  /** Jobs adiados ficam aqui, sem rodar (os testes chamam `runDeferred`). */
+  readonly deferred: { name: QueueName; data: object }[] = [];
 
   on(name: QueueName, handler: (data: object) => Promise<void>): void {
     this.#handlers.set(name, handler);
   }
 
-  async send(name: QueueName, data: object): Promise<void> {
-    this.sent.push({ name, data });
-    await this.#handlers.get(name)?.(data);
+  async send(name: QueueName, data: object, options: SendJobOptions = {}): Promise<void> {
+    this.sent.push({ name, data, options });
+    if (options.startAfterSeconds) {
+      this.deferred.push({ name, data });
+      return;
+    }
+    await this.#run(name, data);
+  }
+
+  /** Como numa fila de verdade, o erro do consumidor não volta para quem enfileirou. */
+  async #run(name: QueueName, data: object): Promise<void> {
+    try {
+      await this.#handlers.get(name)?.(data);
+    } catch (error) {
+      this.failures.push({ name, data, error });
+    }
+  }
+
+  readonly failures: { name: QueueName; data: object; error: unknown }[] = [];
+
+  async runDeferred(): Promise<void> {
+    const jobs = this.deferred.splice(0);
+    for (const job of jobs) await this.#run(job.name, job.data);
   }
 
   health(): Promise<QueueHealth[]> {

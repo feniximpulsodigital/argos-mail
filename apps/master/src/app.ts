@@ -95,6 +95,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     clock: options.clock,
     billing: services.billing,
     sending: services.sending,
+    mailer: services.mailer,
   });
 
   return app;

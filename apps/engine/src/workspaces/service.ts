@@ -29,6 +29,19 @@ export const workspaceSettingsSchema = z.object({
   /** Turnstile do formulário público: chave do site (pública) e segredo (cifrado; vazio remove). */
   turnstile_site_key: z.string().trim().max(200).nullable().optional(),
   turnstile_secret: z.string().trim().max(200).nullable().optional(),
+  /** Rastreamento (seção 5.9). */
+  track_opens: z.boolean().optional(),
+  track_clicks: z.boolean().optional(),
+  track_without_consent: z.boolean().optional(),
+  /** Domínio de rastreamento próprio (CNAME para o console); vazio remove. */
+  tracking_domain: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(253)
+    .regex(/^$|^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/, 'Domínio inválido.')
+    .nullable()
+    .optional(),
 });
 
 const membershipSchema = z.object({ workspace_id: z.uuid(), permissions: permissionListSchema });
@@ -59,6 +72,10 @@ function serializeWorkspace(row: WorkspaceRow) {
     audit_retention_days: row.auditRetentionDays,
     turnstile_site_key: row.turnstileSiteKey,
     turnstile_configured: row.turnstileSecretEnc !== null,
+    track_opens: row.trackOpens,
+    track_clicks: row.trackClicks,
+    track_without_consent: row.trackWithoutConsent,
+    tracking_domain: row.trackingDomain,
     created_at: row.createdAt.toISOString(),
   };
 }
@@ -158,6 +175,12 @@ export class WorkspacesService {
           ? { turnstileSiteKey: input.turnstile_site_key === '' ? null : input.turnstile_site_key }
           : {}),
         ...(secret !== undefined ? { turnstileSecretEnc: secret ? keys.secretBox.encrypt(secret) : null } : {}),
+        ...(input.track_opens !== undefined ? { trackOpens: input.track_opens } : {}),
+        ...(input.track_clicks !== undefined ? { trackClicks: input.track_clicks } : {}),
+        ...(input.track_without_consent !== undefined ? { trackWithoutConsent: input.track_without_consent } : {}),
+        ...(input.tracking_domain !== undefined
+          ? { trackingDomain: input.tracking_domain === '' ? null : input.tracking_domain }
+          : {}),
         updatedAt: clock.now(),
       })
       .where(eq(workspaces.id, workspaceId))
@@ -171,6 +194,10 @@ export class WorkspacesService {
         ...(input.name ? { name: input.name } : {}),
         ...(input.audit_retention_days ? { audit_retention_days: input.audit_retention_days } : {}),
         ...(input.turnstile_site_key !== undefined || secret !== undefined ? { turnstile: 'alterado' } : {}),
+        ...(input.track_opens !== undefined ? { track_opens: input.track_opens } : {}),
+        ...(input.track_clicks !== undefined ? { track_clicks: input.track_clicks } : {}),
+        ...(input.track_without_consent !== undefined ? { track_without_consent: input.track_without_consent } : {}),
+        ...(input.tracking_domain !== undefined ? { tracking_domain: input.tracking_domain } : {}),
       },
     });
     if (!row) throw problems.notFound('Workspace não encontrado.');

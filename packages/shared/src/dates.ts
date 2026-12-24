@@ -92,3 +92,23 @@ export function addDays(date: CalendarDate, days: number): CalendarDate {
   const shifted = new Date(toUtcMidnight(date) + days * DAY_MS);
   return parseCalendarDate(shifted.toISOString().slice(0, 10));
 }
+
+/**
+ * Primeiro instante do dia de calendário de `instant` no fuso (meia-noite local). Busca pelo
+ * deslocamento do fuso naquele dia, sem supor que ele seja fixo.
+ */
+export function startOfCalendarDay(instant: Date, timeZone: string = BILLING_TIME_ZONE): Date {
+  const date = toCalendarDate(instant, timeZone);
+  const midnightUtc = toUtcMidnight(date);
+  // O deslocamento fica entre -14h e +14h: a meia-noite local está nesse intervalo em torno da UTC.
+  for (let offsetMinutes = -14 * 60; offsetMinutes <= 14 * 60; offsetMinutes += 15) {
+    const candidate = new Date(midnightUtc + offsetMinutes * 60_000);
+    if (
+      toCalendarDate(candidate, timeZone) === date &&
+      toCalendarDate(new Date(candidate.getTime() - 1), timeZone) !== date
+    ) {
+      return candidate;
+    }
+  }
+  return new Date(midnightUtc);
+}

@@ -1,4 +1,4 @@
-import { SmtpSendingAdapter } from '@argos/email';
+import { SesSendingAdapter, SmtpSendingAdapter, SnsVerifier, type SendingAdapter } from '@argos/email';
 import { checkDatabase, createPool, loggerOptions, PgNonceStore } from '@argos/server-kit';
 import { systemClock } from '@argos/shared/dates';
 import pino from 'pino';
@@ -9,12 +9,20 @@ import { createDatabase, migrateEngine } from './db/client.ts';
 import { buildInternalApp } from './internal/internal-app.ts';
 import { runDailyMaintenance } from './jobs/daily.ts';
 import { PgBossQueue, QUEUES } from './jobs/queue.ts';
-import { AdapterSystemMailer, NullSystemMailer, type SystemMailer } from './mail/system-mail.ts';
+import {
+  AdapterSystemMailer,
+  MasterRelaySystemMailer,
+  NullSystemMailer,
+  type SystemMailer,
+} from './mail/system-mail.ts';
+import { RetryableSendFailure } from './sending/dispatcher.ts';
+import { LocalDomainRegistry } from './sending/domains.ts';
 import { buildPublicApp } from './public-app.ts';
 import { startHeartbeat } from './silo/heartbeat.ts';
 import { MasterClient, type MasterLink } from './silo/master-client.ts';
 
 const importJobSchema = z.object({ import_id: z.uuid() });
+const sendJobSchema = z.object({ message_id: z.uuid() });
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'engine' });
@@ -31,20 +39,41 @@ const queue = new PgBossQueue(config.DATABASE_URL, (error) => {
 });
 await queue.start();
 
-const mailer: SystemMailer = config.SMTP_URL
-  ? new AdapterSystemMailer(
-      new SmtpSendingAdapter(config.SMTP_URL),
-      { email: config.MAIL_FROM, name: config.MAIL_FROM_NAME },
-      config.TENANT_ID ?? 'dev',
-    )
-  : new NullSystemMailer();
-
 const [currentSecret] = config.INTERNAL_API_SECRETS;
 const master: MasterLink | null =
   config.MASTER_URL && config.TENANT_ID && currentSecret
     ? { masterUrl: config.MASTER_URL, secret: currentSecret, tenantId: config.TENANT_ID }
     : null;
 const masterClient = master ? new MasterClient(master) : null;
+
+const smtpAdapter = config.SMTP_URL ? new SmtpSendingAdapter(config.SMTP_URL) : null;
+// Emails de sistema: SMTP de dev; em produção, pelo master (identidade da plataforma).
+const mailer: SystemMailer = smtpAdapter
+  ? new AdapterSystemMailer(
+      smtpAdapter,
+      { email: config.MAIL_FROM, name: config.MAIL_FROM_NAME },
+      config.TENANT_ID ?? 'dev',
+    )
+  : masterClient
+    ? new MasterRelaySystemMailer(masterClient)
+    : new NullSystemMailer();
+
+// Envio dos clientes: SES da plataforma quando o master passou a credencial; senão o SMTP de dev.
+const sesConfigured =
+  config.SES_REGION &&
+  config.SES_TENANT_NAME &&
+  config.SES_CONFIGURATION_SET &&
+  config.SES_ACCESS_KEY_ID &&
+  config.SES_SECRET_ACCESS_KEY;
+const sendingAdapter: SendingAdapter | null = sesConfigured
+  ? new SesSendingAdapter({
+      region: config.SES_REGION ?? '',
+      tenantName: config.SES_TENANT_NAME ?? '',
+      configurationSetName: config.SES_CONFIGURATION_SET ?? '',
+      credentials: { accessKeyId: config.SES_ACCESS_KEY_ID ?? '', secretAccessKey: config.SES_SECRET_ACCESS_KEY ?? '' },
+    })
+  : smtpAdapter;
+log.info({ provider: sendingAdapter?.provider ?? 'nenhum' }, 'provedor de envio');
 
 const services = createServices({
   db,
@@ -55,6 +84,10 @@ const services = createServices({
   publicUrl: config.PUBLIC_URL,
   sessionTtlHours: config.SESSION_TTL_HOURS,
   master: masterClient,
+  sending: { adapter: sendingAdapter, tenantId: config.TENANT_ID ?? 'dev' },
+  // Sem master (dev isolado), domínios verificam na hora por um registro local.
+  domainRegistry: masterClient ?? new LocalDomainRegistry(),
+  snsVerifier: config.SNS_TOPIC_ARNS.length > 0 ? new SnsVerifier({ topicArns: config.SNS_TOPIC_ARNS }) : null,
 });
 
 const runsHttp = config.ENGINE_ROLE !== 'worker';
@@ -88,6 +121,25 @@ if (runsWorkers) {
     log.info(result, 'manutenção diária concluída');
   });
   await queue.schedule(QUEUES.dailyMaintenance, '15 3 * * *');
+  const dispatch = async (data: unknown) => {
+    try {
+      await services.dispatcher.dispatch(sendJobSchema.parse(data).message_id);
+    } catch (error) {
+      if (error instanceof RetryableSendFailure) log.warn({ err: error }, 'envio adiado para nova tentativa');
+      throw error;
+    }
+  };
+  // Filas separadas: o transacional tem os próprios consumidores e nunca espera o marketing.
+  await queue.work(QUEUES.sendTransactional, dispatch, {
+    concurrency: config.SEND_CONCURRENCY_TRANSACTIONAL,
+    pollingIntervalSeconds: 1,
+  });
+  await queue.work(QUEUES.sendMarketing, dispatch, { concurrency: config.SEND_CONCURRENCY_MARKETING });
+  await queue.work(QUEUES.domainCheck, async () => {
+    const result = await services.domains.checkPending();
+    if (result.checked > 0) log.info(result, 'verificação de domínios');
+  });
+  await queue.schedule(QUEUES.domainCheck, '*/5 * * * *');
 }
 
 if (publicApp) await publicApp.listen({ host: config.HOST, port: config.PORT });
