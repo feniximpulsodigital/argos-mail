@@ -11,10 +11,14 @@ interface Message {
   HTML: string;
 }
 
-/** Espera chegar um email para `to` e devolve o mais recente. */
-export async function waitForEmail(to: string, timeoutMs = 60_000): Promise<Message> {
+/** Espera chegar um email para `to` (e, se dado, com esse trecho no assunto) e devolve o mais recente. */
+export async function waitForEmail(
+  to: string,
+  options: { subject?: string; timeoutMs?: number } = {},
+): Promise<Message> {
+  const timeoutMs = options.timeoutMs ?? 60_000;
   const deadline = Date.now() + timeoutMs;
-  const query = encodeURIComponent(`to:"${to}"`);
+  const query = encodeURIComponent(`to:"${to}"${options.subject ? ` subject:"${options.subject}"` : ''}`);
   while (Date.now() < deadline) {
     const search = await fetch(`${MAILPIT_URL}/api/v1/search?query=${query}`);
     if (!search.ok) throw new Error(`Mailpit respondeu ${String(search.status)} na busca`);

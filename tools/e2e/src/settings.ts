@@ -17,6 +17,15 @@ export const E2E_DATABASE_URL = `postgres://argos:argos-dev@localhost:5432/${E2E
 
 export const MAILPIT_URL = 'http://localhost:8025';
 
+/** Asaas fake (`apps/master/src/asaas/fake-server.ts`): API em /v3 e fatura simulada em /i/<id>. */
+export const FAKE_ASAAS_PORT = 4900;
+export const FAKE_ASAAS_URL = `http://localhost:${FAKE_ASAAS_PORT}`;
+export const FAKE_ASAAS_KEY = '$aact_hmlg_fake-local';
+
+/** Site de vendas (build estático servido pelo `astro preview`). */
+export const SITE_PORT = 4330;
+export const SITE_URL = `http://localhost:${SITE_PORT}`;
+
 export const OWNER = { email: 'dono-e2e@argos.test', name: 'Dono E2E', password: 'senha-do-dono-e2e-2026' };
 
 /** Silos do E2E usam slugs com este prefixo; só eles são removidos na limpeza. */

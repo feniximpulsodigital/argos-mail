@@ -5,8 +5,8 @@
  */
 import { expect, test } from '@playwright/test';
 import { waitForEmail } from '../src/mailpit.ts';
-import { OWNER, SILO_SLUG_PREFIX } from '../src/settings.ts';
-import { totpNow } from '../src/totp.ts';
+import { loginOwner } from '../src/owner.ts';
+import { SILO_SLUG_PREFIX } from '../src/settings.ts';
 
 const slug = `${SILO_SLUG_PREFIX}${Date.now().toString(36)}`;
 const customer = {
@@ -16,22 +16,8 @@ const customer = {
 };
 
 test('cliente em cortesia ganha um silo e o owner entra no console', async ({ page }) => {
-  await test.step('owner do master entra e configura o 2FA', async () => {
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/login$/);
-    await page.getByLabel('Email').fill(OWNER.email);
-    await page.getByLabel('Senha').fill(OWNER.password);
-    await page.getByRole('button', { name: 'Continuar' }).click();
-
-    await expect(page.getByRole('heading', { name: 'Configure a verificação em duas etapas' })).toBeVisible();
-    const secret = (await page.locator('code').first().textContent())?.trim() ?? '';
-    expect(secret).toMatch(/^[A-Z2-7]+=*$/);
-    await page.getByLabel('Código').fill(totpNow(secret));
-    await page.getByRole('button', { name: 'Verificar e entrar' }).click();
-
-    await expect(page.getByRole('heading', { name: 'Guarde seus códigos de recuperação' })).toBeVisible();
-    await page.getByRole('button', { name: 'Já guardei, continuar' }).click();
-    await expect(page.getByRole('heading', { name: 'Visão geral' })).toBeVisible();
+  await test.step('owner do master entra (configura o 2FA na primeira vez)', async () => {
+    await loginOwner(page);
   });
 
   await test.step('cadastra o cliente em cortesia', async () => {

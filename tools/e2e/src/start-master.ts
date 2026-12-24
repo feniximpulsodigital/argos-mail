@@ -6,7 +6,17 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import pg from 'pg';
-import { ADMIN_DATABASE_URL, E2E_DATABASE, E2E_DATABASE_URL, MASTER_PORT, OWNER, REPO_ROOT } from './settings.ts';
+import {
+  ADMIN_DATABASE_URL,
+  E2E_DATABASE,
+  E2E_DATABASE_URL,
+  FAKE_ASAAS_URL,
+  MASTER_PORT,
+  MASTER_URL,
+  OWNER,
+  REPO_ROOT,
+  SITE_URL,
+} from './settings.ts';
 import { removeE2eSilos } from './silos.ts';
 
 const masterDir = path.join(REPO_ROOT, 'apps', 'master');
@@ -40,6 +50,11 @@ const env = {
   ENGINE_IMAGE: 'argos-engine:dev',
   MASTER_INTERNAL_URL: `http://host.docker.internal:${MASTER_PORT}`,
   RUN_WORKERS: 'true',
+  // Cobrança: Asaas fake local (nunca o de verdade) e o site do E2E como origem do checkout.
+  MASTER_PUBLIC_URL: MASTER_URL,
+  ASAAS_BASE_URL: `${FAKE_ASAAS_URL}/v3`,
+  SITE_URL,
+  PUBLIC_SITE_ORIGINS: SITE_URL,
 };
 
 execFileSync(
