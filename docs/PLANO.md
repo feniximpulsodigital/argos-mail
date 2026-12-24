@@ -209,14 +209,47 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] **E2E no sandbox do Asaas:** checkout no site → pagamento no sandbox → webhook → provisionamento
-      automático → console acessível.
-- [ ] Mesmo evento de webhook entregue duas vezes produz um único efeito (teste).
-- [ ] Atraso no sandbox suspende (tela de bloqueio, API 402, envios parados); pagamento reativa na hora.
-- [ ] Pró-rata com casos de borda testados: último dia do ciclo, troca no mesmo dia, mensal↔anual,
+- [x] **E2E** checkout no site → pagamento → webhook → provisionamento automático → console acessível,
+      contra o **Asaas fake** HTTP local. ⚠️ A mesma rodada no **sandbox real** do Asaas depende da chave
+      `$aact_hmlg_...` do dono (ver "Resultado da Fase 3").
+- [x] Mesmo evento de webhook entregue duas vezes produz um único efeito (teste).
+- [x] Atraso suspende (tela de bloqueio, API 402); pagamento reativa na hora. "Envios parados" vale a partir
+      da Fase 5 (o envio ainda não existe; o bloqueio do engine já cobre `/v1` e o console).
+- [x] Pró-rata com casos de borda testados: último dia do ciclo, troca no mesmo dia, mensal↔anual,
       desconto ativo, preço personalizado, cortesia.
-- [ ] Reconciliação corrige uma divergência forçada (teste de integração com fake do Asaas).
-- [ ] NFS-e autorizada em ambiente sandbox para assinatura e para avulsa (ou limitação do sandbox documentada).
+- [x] Reconciliação corrige uma divergência forçada (teste de integração com fake do Asaas).
+- [ ] NFS-e autorizada em ambiente sandbox para assinatura e para avulsa: fluxo testado contra o fake
+      (autorizada e com erro → alerta); a confirmação no sandbox real fica com a chave do dono.
+
+### Resultado da Fase 3 (2026-12-24)
+
+- **Verificação:** `pnpm verify` verde e `pnpm e2e` verde (2 fluxos: cortesia e checkout pelo site).
+- **Master:** cliente Asaas (`src/asaas/client.ts`) e fake completo (`fake.ts`, servidor HTTP em
+  `fake-server.ts`, fora do build de produção); configurações da plataforma no painel (chave cifrada, webhook
+  com token próprio, dados fiscais da NFS-e com busca de serviço municipal, régua e custos); assinaturas por
+  modo de cobrança; webhook idempotente com fila (pg-boss) e reconciliação diária; régua (D-3, D0, suspensão
+  em `PAYMENT_OVERDUE`, lembrete semanal, prazo extra, parada do engine após N dias, reativação imediata);
+  pró-rata com simulação no painel; excedente mensal; NFS-e com alertas; dashboard financeiro e margem por
+  cliente/plano com alerta de margem negativa; carrinho abandonado; **migrar assinantes** para o preço atual
+  (aviso por email com antecedência configurável, padrão 30 dias; aplicação no job diário).
+- **Engine:** suspensão vinda do master (`/internal/suspend`, `/internal/resume`, `/internal/limits`), 402 em
+  `/v1` e no console, tela de bloqueio com a fatura (PIX copia e cola, QR, boleto) e exportação LGPD liberada.
+- **Site (`apps/site`):** início, recursos, planos (da API pública, com alternância mensal/anual e tabela
+  comparativa), dúvidas, contato, termos, privacidade e DPA; SEO (metadados, canônica, Open Graph, sitemap
+  sem as páginas de fluxo). Checkout em 3 telas que cobrem as 5 etapas da espec. (plano/ciclo → empresa com
+  CNPJ/CPF validado e CEP → subdomínio em tempo real + termos + Turnstile → fatura do Asaas → "preparando sua
+  conta"), com o token do pedido só no navegador do comprador.
+- **Decidido por padrão (revisável pelo dono):**
+  - preços e limites da semente são os da espec. (seção 3.6);
+  - plano com teste grátis provisiona na hora; a 1ª cobrança vence no fim do teste;
+  - cortesia que vence sem regra própria: **suspender** (configurável em Configurações → Régua);
+  - crédito de downgrade é abatido das próximas cobranças da assinatura (a cobrança é editada ou removida);
+  - pró-rata abaixo de R$ 5,00 vai para a próxima fatura em vez de virar cobrança avulsa (configurável);
+  - corpo de webhook inválido recebe 200 (com log) para não interromper a fila do Asaas;
+  - textos legais são **modelos**: preencher razão social, CNPJ e endereço em `apps/site/src/lib/config.ts`
+    e revisar com advogado antes de publicar.
+- **Pendências do dono:** chave do sandbox do Asaas para o E2E real e a NFS-e de sandbox; chave do site e
+  secreta do Turnstile para produção; dados fiscais reais (código de serviço, ISS, regime).
 
 ## Fase 4 — Engine: núcleo
 

@@ -64,26 +64,27 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 
 ## 4. Comandos
 
-| Comando                                                                     | O que faz                                                                                                      |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `npm i -g pnpm && pnpm install`                                             | Instala dependências (o pnpm respeita a versão fixada em `packageManager`; o Node 26 não traz mais o corepack) |
-| `scripts/toolbox.sh <comando>`                                              | Alternativa: roda qualquer comando abaixo num container `node:26`. Ex.: `scripts/toolbox.sh pnpm verify`       |
-| `pnpm dev:infra` / `pnpm dev:infra:down`                                    | Sobe / derruba o compose de dev (Postgres master e silo, Mailpit, Traefik, SeaweedFS)                          |
-| `pnpm --filter @argos/engine dev`                                           | Engine com hot reload (lê `apps/engine/.env`); `dev:web` sobe o console no Vite                                |
-| `pnpm --filter @argos/master dev`                                           | Master com hot reload (lê `apps/master/.env`); `dev:web` sobe o painel no Vite                                 |
-| `pnpm --filter @argos/site dev`                                             | Site de vendas (Astro)                                                                                         |
-| `pnpm typecheck`                                                            | `tsc` em todos os pacotes (e `astro check` no site)                                                            |
-| `pnpm lint`                                                                 | ESLint (regras com tipo) + Prettier (checagem); `pnpm format` corrige a formatação                             |
-| `pnpm test`                                                                 | Testes unitários (Vitest, `*.test.ts`)                                                                         |
-| `pnpm test:integration`                                                     | Integração com PostgreSQL real (Testcontainers, `*.int.test.ts`; exige Docker)                                 |
-| `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                          |
-| `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                      |
-| `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                         |
-| `pnpm e2e`                                                                  | E2E (Playwright): constrói a imagem do engine e o master, sobe um silo real; exige `pnpm dev:infra`            |
-| `pnpm --filter @argos/master user:create -- --email … --name …`             | Cria um usuário do master (senha em `ARGOS_NEW_USER_PASSWORD` ou gerada); o 2FA é feito no 1º login            |
-| `pnpm --filter @argos/master db:generate`                                   | Gera migration Drizzle do master (aplicada no boot do master)                                                  |
-| `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                             |
-| `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                |
+| Comando                                                                     | O que faz                                                                                                        |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `npm i -g pnpm && pnpm install`                                             | Instala dependências (o pnpm respeita a versão fixada em `packageManager`; o Node 26 não traz mais o corepack)   |
+| `scripts/toolbox.sh <comando>`                                              | Alternativa: roda qualquer comando abaixo num container `node:26`. Ex.: `scripts/toolbox.sh pnpm verify`         |
+| `pnpm dev:infra` / `pnpm dev:infra:down`                                    | Sobe / derruba o compose de dev (Postgres master e silo, Mailpit, Traefik, SeaweedFS)                            |
+| `pnpm --filter @argos/engine dev`                                           | Engine com hot reload (lê `apps/engine/.env`); `dev:web` sobe o console no Vite                                  |
+| `pnpm --filter @argos/master dev`                                           | Master com hot reload (lê `apps/master/.env`); `dev:web` sobe o painel no Vite                                   |
+| `pnpm --filter @argos/site dev`                                             | Site de vendas (Astro) em :4321; lê `apps/site/.env` (`PUBLIC_MASTER_API_URL`, `PUBLIC_TURNSTILE_SITE_KEY`)      |
+| `pnpm --filter @argos/master asaas:fake`                                    | Asaas fake em :4900 (API `/v3`, fatura simulada `/i/<id>`); no master: `ASAAS_BASE_URL=http://localhost:4900/v3` |
+| `pnpm typecheck`                                                            | `tsc` em todos os pacotes (e `astro check` no site)                                                              |
+| `pnpm lint`                                                                 | ESLint (regras com tipo) + Prettier (checagem); `pnpm format` corrige a formatação                               |
+| `pnpm test`                                                                 | Testes unitários (Vitest, `*.test.ts`)                                                                           |
+| `pnpm test:integration`                                                     | Integração com PostgreSQL real (Testcontainers, `*.int.test.ts`; exige Docker)                                   |
+| `pnpm build`                                                                | Build de todos os apps e pacotes (Turborepo, em ordem de dependência)                                            |
+| `pnpm check:licenses`                                                       | Verifica licenças contra a política do ADR-0008; falha se houver proibida                                        |
+| `pnpm verify`                                                               | typecheck → lint → test → test:integration → build → check:licenses (o mesmo que o CI)                           |
+| `pnpm e2e`                                                                  | E2E (Playwright): constrói a imagem do engine e o master, sobe um silo real; exige `pnpm dev:infra`              |
+| `pnpm --filter @argos/master user:create -- --email … --name …`             | Cria um usuário do master (senha em `ARGOS_NEW_USER_PASSWORD` ou gerada); o 2FA é feito no 1º login              |
+| `pnpm --filter @argos/master db:generate`                                   | Gera migration Drizzle do master (aplicada no boot do master)                                                    |
+| `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                               |
+| `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                  |
 
 Ainda não existe (entra na Fase 4): `pnpm seed`. Os 3 planos padrão do master são semeados no boot.
 
