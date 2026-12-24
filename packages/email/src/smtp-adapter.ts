@@ -1,14 +1,16 @@
 /**
  * Adaptador SMTP. Só para desenvolvimento e testes (Mailpit): em produção o envio é sempre pelo SES
  * da plataforma (ADR-0009). Usado pelo engine para os emails de sistema do silo (código de acesso,
- * convite, confirmação de inscrição) até o adaptador do SES chegar na Fase 5.
+ * convite, confirmação de inscrição) e por todos os envios quando o silo roda sem SES (dev).
  */
 import nodemailer, { type Transporter } from 'nodemailer';
-import type { EmailAddress, OutgoingEmail, SendingAdapter, SendingContext, SendResult } from './sending-adapter.ts';
-
-function format(address: EmailAddress): string {
-  return address.name ? `"${address.name.replaceAll('"', "'")}" <${address.email}>` : address.email;
-}
+import {
+  formatAddress as format,
+  type OutgoingEmail,
+  type SendingAdapter,
+  type SendingContext,
+  type SendResult,
+} from './sending-adapter.ts';
 
 export class SmtpSendingAdapter implements SendingAdapter {
   readonly provider = 'smtp';
@@ -23,11 +25,29 @@ export class SmtpSendingAdapter implements SendingAdapter {
     const info = await this.#transport.sendMail({
       from: format(email.from),
       to: email.to.map(format),
+      ...(email.cc ? { cc: email.cc.map(format) } : {}),
+      ...(email.bcc ? { bcc: email.bcc.map(format) } : {}),
       ...(email.replyTo ? { replyTo: email.replyTo.map(format) } : {}),
+      ...(email.attachments
+        ? {
+            attachments: email.attachments.map((a) => ({
+              filename: a.filename,
+              contentType: a.contentType,
+              content: Buffer.from(a.content),
+              ...(a.contentId ? { cid: a.contentId } : {}),
+              contentDisposition: a.disposition ?? (a.contentId ? 'inline' : 'attachment'),
+            })),
+          }
+        : {}),
       subject: email.subject,
       html: email.html,
       text: email.text,
-      headers: { ...email.headers, 'X-Argos-Stream': context.stream, 'X-Argos-Tenant': context.tenantId },
+      headers: {
+        ...email.headers,
+        'X-Argos-Stream': context.stream,
+        'X-Argos-Tenant': context.tenantId,
+        ...Object.fromEntries(Object.entries(email.tags ?? {}).map(([k, v]) => [`X-Argos-Tag-${k}`, v])),
+      },
     });
     return { providerMessageId: info.messageId };
   }

@@ -52,6 +52,15 @@ E há dois casos que exigem atenção:
 | ------------------------------------------------- | ------- | -------- | -------------------------------------------------------------- |
 | `lightningcss` (+ `lightningcss-*` de plataforma) | MPL-2.0 | só build | usado pelo Vite e pelo Tailwind v4 no build; não é distribuído |
 
+### Correções de declaração (não são exceções)
+
+Pacotes de licença permissiva cujo `package.json` não traz um identificador SPDX. A correção vale só para o
+nome e o texto declarado exatos (`DECLARATION_FIXES` em `tools/license-check/src/policy.ts`).
+
+| Pacote  | Declarado                               | SPDX | Evidência                                                                   | Data       |
+| ------- | --------------------------------------- | ---- | --------------------------------------------------------------------------- | ---------- |
+| `slick` | `MIT (http://mootools.net/license.txt)` | MIT  | dependência do `juice` (via `mjml`); texto MIT com link da licença MooTools | 2026-12-24 |
+
 ## Consequências
 
 - O build não quebra por licenças permissivas legítimas; a política continua bloqueando copyleft.

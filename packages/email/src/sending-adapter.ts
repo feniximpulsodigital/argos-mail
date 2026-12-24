@@ -1,7 +1,6 @@
 /**
  * Adaptador de envio (ADR-0009). O Amazon SES da plataforma é a única implementação de produção
  * (Fase 5); a interface existe para que outros provedores possam entrar no futuro sem refatoração.
- * Esta é a forma inicial do contrato e será detalhada na Fase 5.
  */
 
 export interface EmailAddress {
@@ -9,26 +8,59 @@ export interface EmailAddress {
   name?: string;
 }
 
+export interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  content: Uint8Array;
+  /** Anexo inline (ex.: QR code referenciado por `cid:<contentId>` no HTML). */
+  contentId?: string;
+  disposition?: 'attachment' | 'inline';
+}
+
 export interface OutgoingEmail {
   from: EmailAddress;
   to: readonly EmailAddress[];
+  cc?: readonly EmailAddress[];
+  bcc?: readonly EmailAddress[];
   replyTo?: readonly EmailAddress[];
   subject: string;
   html: string;
   text: string;
   /** Cabeçalhos extras (ex.: List-Unsubscribe). */
   headers?: Readonly<Record<string, string>>;
+  attachments?: readonly EmailAttachment[];
+  /** Etiquetas que voltam nos eventos do provedor (id da mensagem, workspace). */
+  tags?: Readonly<Record<string, string>>;
 }
 
-/** Em nome de quem o envio acontece: define tenant e configuration set no SES. */
+/** Em nome de quem o envio acontece (no SES, o tenant e o configuration set vêm da configuração do silo). */
 export interface SendingContext {
   tenantId: string;
-  stream: 'transactional' | 'marketing';
+  stream: 'transactional' | 'marketing' | 'system';
 }
 
 export interface SendResult {
   /** Id devolvido pelo provedor; "enviado" só conta quando o provedor aceitou. */
   providerMessageId: string;
+}
+
+/** Falha de envio classificada: `retryable` indica que vale tentar de novo (cota, 5xx, rede). */
+export class SendError extends Error {
+  override readonly name = 'SendError';
+  readonly code: string;
+  readonly retryable: boolean;
+
+  constructor(code: string, message: string, retryable: boolean) {
+    super(message);
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+export function formatAddress(address: EmailAddress): string {
+  if (!address.name) return address.email;
+  const name = address.name.replace(/["\\\r\n]/g, ' ').trim();
+  return `"${name}" <${address.email}>`;
 }
 
 export interface SendingAdapter {

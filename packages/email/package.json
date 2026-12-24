@@ -22,13 +22,17 @@
     "test:integration": "vitest run --mode integration"
   },
   "dependencies": {
-    "nodemailer": "^10.6.7"
+    "@aws-sdk/client-sesv2": "^3.1197.0",
+    "liquidjs": "^10.31.1",
+    "mjml": "^5.4.1",
+    "nodemailer": "^10.6.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@argos/config": "workspace:*",
     "@types/node": "~26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "~6.0.3",
-    "vitest": "^5.1.2",
-    "@types/nodemailer": "^8.0.2"
+    "vitest": "^5.1.2"
   }
 }

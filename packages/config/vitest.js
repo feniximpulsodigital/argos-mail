@@ -8,7 +8,9 @@ import { defineConfig } from 'vitest/config';
 const SOURCE_CONDITION = '@argos/source';
 // Condições padrão do Vite 6+ (não inclua "import" aqui: quebraria `require()` de pacotes CommonJS).
 const CLIENT_CONDITIONS = ['module', 'browser', 'development|production'];
-const SERVER_CONDITIONS = ['module', 'node', 'development|production'];
+// Sem "module" no servidor: o Node não usa essa condição, e pacotes como o AWS SDK a apontam para um
+// build ESM com imports sem extensão, que só funciona em bundler. Assim os testes resolvem como a produção.
+const SERVER_CONDITIONS = ['node', 'development|production'];
 
 /** @param {{ environment?: 'node' | 'jsdom' }} [options] */
 export function argosVitestConfig(options = {}) {

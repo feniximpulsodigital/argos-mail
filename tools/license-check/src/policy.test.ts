@@ -101,3 +101,12 @@ describe('linha de comando', () => {
     expect(String((error as { stdout?: unknown }).stdout)).toContain('pacote-copyleft@2.1.0 [GPL-3.0-only]');
   });
 });
+
+describe('correções de declaração', () => {
+  it('aceita a declaração exata do slick como MIT, e só ela', () => {
+    const report = (license: string) => ({ [license]: [{ name: 'slick', versions: ['1.12.2'] }] });
+    const declared = 'MIT (http://mootools.net/license.txt)';
+    expect(evaluate(report(declared), report(declared)).violations).toEqual([]);
+    expect(evaluate(report('MIT (outro texto)'), report('MIT (outro texto)')).violations).toHaveLength(1);
+  });
+});

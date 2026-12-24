@@ -37,6 +37,24 @@ export const BUILD_ONLY_EXCEPTIONS: readonly BuildOnlyException[] = [
   },
 ];
 
+/**
+ * Correções de declaração: pacotes cuja licença é permissiva, mas cujo `package.json` não usa SPDX.
+ * Valem só para o nome e o texto exatos (uma versão nova com outra declaração volta a ser avaliada).
+ * Não são exceções de licença: cada uma está registrada no ADR-0008 com a evidência.
+ */
+export const DECLARATION_FIXES: readonly { package: string; declared: string; spdx: string; evidence: string }[] = [
+  {
+    package: 'slick',
+    declared: 'MIT (http://mootools.net/license.txt)',
+    spdx: 'MIT',
+    evidence: 'dependência do juice (mjml); o texto declarado é MIT com o link da licença do MooTools (MIT)',
+  },
+];
+
+function declaredLicense(name: string, license: string): string {
+  return DECLARATION_FIXES.find((fix) => fix.package === name && fix.declared === license)?.spdx ?? license;
+}
+
 /** Pacotes proibidos pelo nome, qualquer que seja a licença declarada. */
 export const BANNED_PACKAGES: readonly { readonly package: RegExp; readonly reason: string }[] = [
   { package: /^sharp$/, reason: 'embute libvips (LGPL-3.0); o site usa imagens sem sharp (ADR-0008)' },
@@ -185,7 +203,7 @@ export function evaluate(production: PnpmLicenseReport, all: PnpmLicenseReport):
           scope: 'production',
           reason: ban.reason,
         });
-      } else if (!satisfies(license, isAllowed)) {
+      } else if (!satisfies(declaredLicense(pkg.name, license), isAllowed)) {
         violations.push({
           package: pkg.name,
           versions: pkg.versions,
@@ -207,7 +225,7 @@ export function evaluate(production: PnpmLicenseReport, all: PnpmLicenseReport):
         violations.push({ package: pkg.name, versions: pkg.versions, license, scope: 'build', reason: ban.reason });
         continue;
       }
-      if (satisfies(license, isAllowed)) continue;
+      if (satisfies(declaredLicense(pkg.name, license), isAllowed)) continue;
       const exception = BUILD_ONLY_EXCEPTIONS.find((rule) => rule.package.test(pkg.name) && rule.license === license);
       if (exception) {
         exceptionsUsed.push({ package: pkg.name, license, reason: exception.reason });
