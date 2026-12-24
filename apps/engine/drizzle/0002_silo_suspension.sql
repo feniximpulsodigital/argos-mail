@@ -1,0 +1,1 @@
+ALTER TABLE "silo_settings" ADD COLUMN "suspension" jsonb;

@@ -29,6 +29,7 @@ const publicApp = await buildPublicApp({
     auth: new ConsoleAuthService(db, systemClock, config.SESSION_TTL_HOURS),
     cookieSecure: config.COOKIE_SECURE,
   },
+  account: silo,
 });
 const internalApp = buildInternalApp({
   version: config.ARGOS_VERSION,
@@ -36,6 +37,7 @@ const internalApp = buildInternalApp({
   nonceStore,
   checkDatabase: () => checkDatabase(pool),
   bootstrap: (body) => silo.bootstrap(body),
+  silo,
   logger: loggerOptions(config.LOG_LEVEL),
 });
 

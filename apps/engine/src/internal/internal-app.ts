@@ -3,6 +3,12 @@ import {
   type BootstrapBody,
   type BootstrapResponse,
   engineInternalRoutes,
+  limitsBodySchema,
+  resumeBodySchema,
+  suspendBodySchema,
+  type LimitsBody,
+  type ResumeBody,
+  type SuspendBody,
   healthResponseSchema,
   INTERNAL_API_VERSION,
   verifyRequest,
@@ -26,14 +32,21 @@ export interface InternalAppDeps {
   checkDatabase: () => Promise<DatabaseHealth>;
   /** `POST /internal/bootstrap`; ausente nos testes sem banco. */
   bootstrap?: (body: BootstrapBody) => Promise<BootstrapResponse>;
+  /** Estado da conta comandado pelo master; ausente nos testes sem banco. */
+  silo?: {
+    suspend(body: SuspendBody): Promise<void>;
+    resume(body: ResumeBody): Promise<void>;
+    updateLimits(body: LimitsBody): Promise<void>;
+    suspension(): Promise<unknown>;
+  };
   clock?: Clock;
   logger?: FastifyServerOptions['logger'];
 }
 
 /**
  * API interna do engine (ADR-0005): só escuta na rede interna do silo e toda requisição precisa
- * de assinatura HMAC válida. Nesta fase existem `/internal/health` e `/internal/bootstrap`; os demais
- * endpoints do contrato entram na Fase 4.
+ * de assinatura HMAC válida: health, bootstrap, limites e suspensão/reativação. Uso, sessão de suporte e
+ * comunicados entram na Fase 4.
  */
 export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
   const clock = deps.clock ?? systemClock;
@@ -82,7 +95,7 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
       database: { ok: database.ok, latency_ms: database.latencyMs, size_bytes: database.sizeBytes },
       queues: [], // filas (pg-boss) entram na Fase 4
       failed_jobs_24h: 0,
-      suspended: false, // estado de suspensão entra na Fase 4
+      suspended: deps.silo ? (await deps.silo.suspension()) !== null : false,
     });
   });
 
@@ -91,6 +104,22 @@ export function buildInternalApp(deps: InternalAppDeps): FastifyInstance {
     app.post(engineInternalRoutes.bootstrap.path, async (request) =>
       bootstrap(bootstrapBodySchema.parse(request.body)),
     );
+  }
+
+  const silo = deps.silo;
+  if (silo) {
+    app.put(engineInternalRoutes.limits.path, async (request) => {
+      await silo.updateLimits(limitsBodySchema.parse(request.body));
+      return { ok: true as const };
+    });
+    app.post(engineInternalRoutes.suspend.path, async (request) => {
+      await silo.suspend(suspendBodySchema.parse(request.body));
+      return { ok: true as const };
+    });
+    app.post(engineInternalRoutes.resume.path, async (request) => {
+      await silo.resume(resumeBodySchema.parse(request.body));
+      return { ok: true as const };
+    });
   }
 
   return app;

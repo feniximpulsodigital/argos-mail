@@ -1,6 +1,7 @@
 import { problems } from '@argos/server-kit';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { AccountGate } from '../silo/account-gate.ts';
 import type { ClientInfo, ConsoleAuthService, ConsoleSession, IssuedConsoleSession } from './auth-service.ts';
 
 export const CONSOLE_COOKIE = 'argos_session';
@@ -24,7 +25,12 @@ function clientInfo(request: FastifyRequest): ClientInfo {
  * API do console (sessão por cookie `HttpOnly; SameSite=Lax`, CSRF por cabeçalho). Só o mínimo da
  * Fase 2: ativação da conta, login, sessão atual e logout.
  */
-export function registerConsoleRoutes(app: FastifyInstance, auth: ConsoleAuthService, cookieSecure: boolean): void {
+export function registerConsoleRoutes(
+  app: FastifyInstance,
+  auth: ConsoleAuthService,
+  cookieSecure: boolean,
+  account?: AccountGate,
+): void {
   const setCookie = (reply: FastifyReply, issued: IssuedConsoleSession) =>
     reply.setCookie(CONSOLE_COOKIE, issued.token, {
       httpOnly: true,
@@ -67,6 +73,30 @@ export function registerConsoleRoutes(app: FastifyInstance, auth: ConsoleAuthSer
     if (!session) throw problems.unauthorized('Sem sessão.');
     return { user: session.user, csrf_token: session.csrfToken, expires_at: session.expiresAt.toISOString() };
   });
+
+  if (account) {
+    /** Estado da conta: o console mostra a tela de bloqueio quando `suspended`. */
+    app.get('/console-api/account', async (request) => {
+      if (!request.consoleSession) throw problems.unauthorized('Sem sessão.');
+      const suspension = await account.suspension();
+      return { suspended: suspension !== null, suspension };
+    });
+
+    /** Exportação de dados do owner (LGPD), aberta mesmo com a conta suspensa. */
+    app.get('/console-api/data-export', async (request, reply) => {
+      const session = request.consoleSession;
+      if (!session) throw problems.unauthorized('Sem sessão.');
+      if (session.user.role !== 'owner')
+        throw problems.forbidden('data.export', 'Só o owner exporta os dados da conta.');
+      const data = await account.exportData();
+      return reply
+        .header(
+          'content-disposition',
+          `attachment; filename="argos-mail-dados-${new Date().toISOString().slice(0, 10)}.json"`,
+        )
+        .send(data);
+    });
+  }
 
   app.delete('/console-api/session', async (request, reply) => {
     if (request.consoleSession) await auth.logout(request.consoleSession.sessionId);

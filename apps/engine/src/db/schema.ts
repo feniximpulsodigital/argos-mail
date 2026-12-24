@@ -1,4 +1,4 @@
-import type { LimitsBody } from '@argos/shared/internal-api';
+import type { LimitsBody, OpenInvoice } from '@argos/shared/internal-api';
 import { sql } from 'drizzle-orm';
 import { check, index, jsonb, pgEnum, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
@@ -15,6 +15,13 @@ export const internalRequestNonces = pgTable(
 // ---------------------------------------------------------------------------------------------
 // Identidade do silo e acesso ao console (mínimo da Fase 2; papéis e permissões granulares na Fase 4)
 
+/** Suspensão por falta de pagamento, aplicada pelo master (`POST /internal/suspend`, seção 4.4). */
+export interface SiloSuspension {
+  reason: string;
+  since: string;
+  open_invoice: OpenInvoice | null;
+}
+
 /** Linha única com a identidade do silo e os limites recebidos do master (bootstrap / PUT /internal/limits). */
 export const siloSettings = pgTable(
   'silo_settings',
@@ -24,6 +31,8 @@ export const siloSettings = pgTable(
     slug: text().notNull(),
     displayName: text().notNull(),
     settings: jsonb().$type<LimitsBody>().notNull(),
+    /** Nulo = conta liberada. Com valor: tela de bloqueio no console, API 402 e envios parados. */
+    suspension: jsonb().$type<SiloSuspension>(),
     bootstrappedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },

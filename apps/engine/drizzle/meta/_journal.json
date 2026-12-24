@@ -15,6 +15,13 @@
       "when": 1797628722312,
       "tag": "0001_console_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798144468167,
+      "tag": "0002_silo_suspension",
+      "breakpoints": true
     }
   ]
 }

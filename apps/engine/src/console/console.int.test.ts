@@ -18,6 +18,8 @@ let container: StartedPostgreSqlContainer;
 let pool: pg.Pool;
 let internal: FastifyInstance;
 let publicApp: FastifyInstance;
+let silo: SiloService;
+const siloClock = fixedClock(new Date());
 
 const body = (email = 'Dono@Cliente.test'): BootstrapBody => ({
   tenant: { id: TENANT_ID, slug: 'cliente', display_name: 'Cliente' },
@@ -48,15 +50,19 @@ const body = (email = 'Dono@Cliente.test'): BootstrapBody => ({
   },
 });
 
-async function bootstrap(payload: BootstrapBody) {
-  const json = JSON.stringify(payload);
-  const headers = signRequest(SECRET, { method: 'POST', pathWithQuery: '/internal/bootstrap', body: json });
+async function signed(method: 'POST' | 'PUT' | 'GET', path: string, payload?: unknown) {
+  const json = payload === undefined ? '' : JSON.stringify(payload);
+  const headers = signRequest(SECRET, { method, pathWithQuery: path, body: json });
   return internal.inject({
-    method: 'POST',
-    url: '/internal/bootstrap',
-    headers: { ...headers, 'content-type': 'application/json' },
-    payload: json,
+    method,
+    url: path,
+    headers: { ...headers, ...(json ? { 'content-type': 'application/json' } : {}) },
+    ...(json ? { payload: json } : {}),
   });
+}
+
+async function bootstrap(payload: BootstrapBody) {
+  return signed('POST', '/internal/bootstrap', payload);
 }
 
 function tokenFrom(activationUrl: string): string {
@@ -68,17 +74,21 @@ beforeAll(async () => {
   pool = createPool(container.getConnectionUri(), 5, 'argos-engine-test');
   await migrateEngine(pool);
   const db = createDatabase(pool);
+  // Relógio controlado: o cache da suspensão (5 s) não atrapalha os testes.
+  silo = new SiloService(db, siloClock, 'https://cliente.argos.test');
   internal = buildInternalApp({
     version: 'test',
     secrets: [SECRET],
     nonceStore: new PgNonceStore(pool),
     checkDatabase: () => checkDatabase(pool),
-    bootstrap: (payload) => new SiloService(db, systemClock, 'https://cliente.argos.test').bootstrap(payload),
+    bootstrap: (payload) => silo.bootstrap(payload),
+    silo,
     clock: fixedClock(new Date()),
   });
   publicApp = await buildPublicApp({
     version: 'test',
     console: { auth: new ConsoleAuthService(db, systemClock, 24), cookieSecure: true },
+    account: silo,
   });
 }, 120_000);
 
@@ -186,5 +196,64 @@ describe('bootstrap e primeiro acesso ao console', () => {
   it('depois de ativado, o bootstrap aponta para o login', async () => {
     const result = bootstrapResponseSchema.parse((await bootstrap(body())).json());
     expect(result.activation_url).toBe('https://cliente.argos.test/login');
+  });
+});
+
+describe('suspensão por falta de pagamento (seção 4.4)', () => {
+  const invoice = {
+    amount_cents: 14_700,
+    due_date: '2027-01-18',
+    invoice_url: 'https://asaas.test/i/pay_1',
+    pix_copy_paste: '00020126...',
+  };
+
+  async function ownerCookie(): Promise<string> {
+    const login = await publicApp.inject({
+      method: 'POST',
+      url: '/console-api/session',
+      payload: { email: 'dono@cliente.test', password: 'senha-forte-do-cliente' },
+    });
+    return `argos_session=${login.cookies[0]?.value ?? ''}`;
+  }
+
+  it('suspender bloqueia a API (402) e mostra a fatura no estado da conta; exportação continua', async () => {
+    const response = await signed('POST', '/internal/suspend', {
+      level: 'billing',
+      reason: 'Fatura em atraso',
+      open_invoice: invoice,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    siloClock.advanceMs(10_000);
+
+    const api = await publicApp.inject({ method: 'GET', url: '/v1/contacts' });
+    expect(api.statusCode).toBe(402);
+    expect(api.headers['content-type']).toContain('application/problem+json');
+    expect(api.json<{ detail: string }>().detail).toContain('suspensa');
+
+    const cookie = await ownerCookie();
+    const account = await publicApp.inject({ method: 'GET', url: '/console-api/account', headers: { cookie } });
+    expect(account.json()).toMatchObject({
+      suspended: true,
+      suspension: { reason: 'Fatura em atraso', open_invoice: invoice },
+    });
+    const exported = await publicApp.inject({ method: 'GET', url: '/console-api/data-export', headers: { cookie } });
+    expect(exported.statusCode).toBe(200);
+    expect(exported.headers['content-disposition']).toContain('attachment');
+    expect(exported.json<{ users: { email: string }[] }>().users.map((u) => u.email)).toEqual(['dono@cliente.test']);
+
+    const health = await signed('GET', '/internal/health');
+    expect(health.json<{ suspended: boolean }>().suspended).toBe(true);
+  });
+
+  it('reativar libera na hora; limites novos ficam gravados', async () => {
+    expect((await signed('POST', '/internal/resume', { reason: 'Pagamento confirmado' })).statusCode).toBe(200);
+    const api = await publicApp.inject({ method: 'GET', url: '/v1/contacts' });
+    expect(api.statusCode).toBe(404);
+
+    const limits = { ...body().settings, plan: { id: '0190a000-0000-7000-8000-0000000000cc', name: 'Profissional' } };
+    expect((await signed('PUT', '/internal/limits', limits)).statusCode).toBe(200);
+    expect((await silo.limits())?.plan.name).toBe('Profissional');
+    const invalid = await signed('PUT', '/internal/limits', { plan: { id: 'x' } });
+    expect(invalid.statusCode).toBe(422);
   });
 });
