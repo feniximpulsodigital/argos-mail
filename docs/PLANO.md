@@ -274,11 +274,44 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] Testes de permissão: cada rota/recurso recusa sem a permissão certa (tabela de casos).
-- [ ] Importação CSV de 50 mil linhas com relatório de erros, em tempo aceitável (medido e registrado).
-- [ ] Contato excluído e reimportado continua descadastrado/suprimido (teste).
-- [ ] Impersonação aparece no audit log do cliente e do master (teste E2E).
-- [ ] Suspensão retorna 402 na API e bloqueia o console, exceto exportação LGPD.
+- [x] Testes de permissão: cada rota/recurso recusa sem a permissão certa (tabela de casos).
+- [x] Importação CSV de 50 mil linhas com relatório de erros, em tempo aceitável (medido e registrado).
+- [x] Contato excluído e reimportado continua descadastrado/suprimido (teste).
+- [x] Impersonação aparece no audit log do cliente e do master (teste E2E).
+- [x] Suspensão retorna 402 na API e bloqueia o console, exceto exportação LGPD.
+
+### Resultado da Fase 4 (2026-12-24)
+
+- **Verificação:** `pnpm verify` verde; `pnpm e2e` verde (o fluxo da cortesia agora segue pelo console:
+  contato, lista, inscrição, importação CSV pelo worker do silo, chave de API usada na `/v1` e entrada do
+  suporte, conferida no histórico do cliente no master e no registro de atividades do silo).
+- **Importação de 50 mil linhas:** medida em **34,5 s e 36,0 s** (PostgreSQL 18 em container, notebook de
+  desenvolvimento), com relatório de erros por linha; o teste (`import-50k.int.test.ts`) falha acima de 180 s.
+- **Engine:** acesso por senha ou código por email, 2FA TOTP com 10 códigos de recuperação e 2FA obrigatório
+  pelo owner; sessões com revogação; workspaces; membros com permissões de leitura/escrita por recurso em cada
+  workspace; chaves de API por workspace (hash, último uso, revogação; ninguém cria chave com mais poder do que
+  tem); registro de atividades só de inclusão (gatilho no banco) com retenção por workspace; contatos com campos
+  personalizados, linha do tempo, consentimento de rastreamento separado (abertura/clique), exportação e
+  exclusão LGPD (a supressão fica por hash com chave); **lote pela API** (`POST /v1/contact-batches`, até 1000
+  por chamada, resultado item a item); importação CSV (prévia, mapeamento sugerido, UTF-8 ou Latin-1, fila
+  pg-boss, relatório); listas públicas/privadas com confirmação dupla; formulário público (JSON com CORS ou
+  HTML, Turnstile opcional por workspace, rate limit); central de preferências, descadastro em um clique
+  (`List-Unsubscribe=One-Click`) e desfazer em 48 h; ninguém é reinscrito sem pedido explícito, e quem marcou
+  spam não volta; limites do plano (aviso em 80/100%, bloqueio rígido com 422); uso diário enviado ao master.
+- **API interna nova:** `GET /internal/usage`, `POST /internal/support-session`, `POST /internal/announcements`;
+  no master, `POST /internal/billing-summaries` (o console mostra faturas e notas fiscais ao owner).
+- **Master:** acesso de suporte ao console do cliente com motivo obrigatório (link de uso único, 15 min,
+  registrado nos dois lados); comunicados aos clientes com período e severidade (enviados na hora e de novo no
+  job diário, para silos que estavam fora do ar).
+- **Console do cliente:** reescrito com rotas (TanStack Router): visão geral, contatos, listas (com o HTML do
+  formulário), importação, campos, chaves, registro de atividades, workspaces, equipe, plano e uso (com
+  faturas), minha conta (2FA, sessões, exportação); faixa de suporte e de comunicados; tela de bloqueio.
+- **Decidido por padrão (revisável pelo dono):**
+  - inscrição vinda da importação ou do console com "dispensar confirmação" vale como confirmada (o texto da
+    tela lembra de importar só quem consentiu);
+  - comunicado crítico não pode ser dispensado no console; os demais somem por navegador;
+  - em dev, os silos mandam email do sistema (código de acesso, convites, confirmação) pelo Mailpit via
+    `SILO_SMTP_URL`; em produção isso passa ao SES na Fase 5.
 
 ## Fase 5 — Engine: envio
 
