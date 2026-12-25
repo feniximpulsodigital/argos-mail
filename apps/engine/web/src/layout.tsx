@@ -40,7 +40,9 @@ type NavPath =
   | '/templates'
   | '/transactional'
   | '/messages'
-  | '/sending-health';
+  | '/sending-health'
+  | '/segments'
+  | '/automations';
 
 interface NavItem {
   to: NavPath;
@@ -58,12 +60,14 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/lists', key: 'nav.lists', permission: 'lists.read' },
       { to: '/imports', key: 'nav.imports', permission: 'contacts.write' },
       { to: '/fields', key: 'nav.fields', permission: 'contacts.read' },
+      { to: '/segments', key: 'nav.segments', permission: 'contacts.read' },
     ],
   },
   {
     group: 'nav.groupSending',
     items: [
       { to: '/broadcasts', key: 'nav.broadcasts', permission: 'broadcasts.read' },
+      { to: '/automations', key: 'nav.automations', permission: 'automations.read' },
       { to: '/templates', key: 'nav.templates', permission: 'templates.read' },
       { to: '/transactional', key: 'nav.transactional', permission: 'transactional.read' },
       { to: '/messages', key: 'nav.messages', permission: 'analytics.read' },

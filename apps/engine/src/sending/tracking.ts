@@ -9,6 +9,7 @@ import { addContactEvent } from '../contacts/service.ts';
 import type { Database } from '../db/client.ts';
 import { messagePayloads, messages } from '../db/schema.ts';
 import { addMessageEvent } from '../messages/service.ts';
+import type { Signals } from '../automations/signals.ts';
 import type { SiloKeys } from '../security/keys.ts';
 
 /** GIF transparente 1x1 válido. */
@@ -91,10 +92,13 @@ export class TrackingService {
   readonly #clock: Clock;
   readonly #keys: SiloKeys;
 
-  constructor(db: Database, clock: Clock, keys: SiloKeys) {
+  readonly #signals: Signals;
+
+  constructor(db: Database, clock: Clock, keys: SiloKeys, signals: Signals) {
     this.#db = db;
     this.#clock = clock;
     this.#keys = keys;
+    this.#signals = signals;
   }
 
   async #message(token: string, kind: 'o' | 'c') {
@@ -116,6 +120,11 @@ export class TrackingService {
         await addContactEvent(this.#db, message.workspaceId, message.contactId, 'message.opened', {
           message_id: message.id,
           subject: message.subject,
+        });
+        await this.#signals.emailActivity(this.#db, message.workspaceId, message.contactId, {
+          action: 'opened',
+          messageId: message.id,
+          broadcastId: message.broadcastId,
         });
       }
     }
@@ -143,6 +152,12 @@ export class TrackingService {
       if (message.contactId) {
         await addContactEvent(this.#db, message.workspaceId, message.contactId, 'message.clicked', {
           message_id: message.id,
+          url,
+        });
+        await this.#signals.emailActivity(this.#db, message.workspaceId, message.contactId, {
+          action: 'clicked',
+          messageId: message.id,
+          broadcastId: message.broadcastId,
           url,
         });
       }

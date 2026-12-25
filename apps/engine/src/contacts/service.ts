@@ -10,6 +10,7 @@ import { and, asc, desc, eq, ilike, inArray, lt, or, sql, type SQL } from 'drizz
 import { z } from 'zod';
 import { assertCan, recordAudit, requirePermission, workspaceOf } from '../access/audit.ts';
 import type { Actor } from '../access/permissions.ts';
+import type { Signals } from '../automations/signals.ts';
 import type { Database, DbExecutor } from '../db/client.ts';
 import { consentRecords, contactEvents, contacts, lists, subscriptions, type ContactAddress } from '../db/schema.ts';
 import type { UsageService } from '../usage/service.ts';
@@ -127,6 +128,27 @@ export interface ContactsDeps {
   usage: UsageService;
   fields: FieldsService;
   suppressions: Suppressions;
+  signals: Signals;
+}
+
+/** Campos que mudaram de valor (gatilho "campo mudou"): padrão pelo nome da API, personalizados como `custom.<chave>`. */
+export function changedFields(before: ContactRow, after: ContactRow): string[] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const pairs: [string, unknown, unknown][] = [
+    ['email', before.email, after.email],
+    ['external_id', before.externalId, after.externalId],
+    ['first_name', before.firstName, after.firstName],
+    ['last_name', before.lastName, after.lastName],
+    ['phone', before.phone, after.phone],
+    ['address', before.address, after.address],
+    ['language', before.language, after.language],
+    ['timezone', before.timezone, after.timezone],
+  ];
+  const changed = pairs.filter(([, a, b]) => !same(a, b)).map(([name]) => name);
+  for (const key of new Set([...Object.keys(before.custom), ...Object.keys(after.custom)])) {
+    if (!same(before.custom[key], after.custom[key])) changed.push(`custom.${key}`);
+  }
+  return changed;
 }
 
 /** Colunas do contato a partir da entrada da API (só o que veio). */
@@ -263,6 +285,7 @@ export class ContactsService {
       if (!created) throw problems.conflict('Já existe um contato com este email no workspace.');
       await this.#applyTracking(tx, actor, created, input, 'api');
       await addContactEvent(tx, workspaceId, created.id, 'contact.created', { by: actor.kind });
+      await this.#deps.signals.contactsChanged(tx, workspaceId);
       await recordAudit(tx, actor, { action: 'contacts.create', targetType: 'contact', targetId: created.id });
       return created;
     });
@@ -335,6 +358,7 @@ export class ContactsService {
       if (!updated) throw problems.notFound('Contato não encontrado.');
       await this.#applyTracking(tx, actor, updated, input, 'api');
       await addContactEvent(tx, workspaceId, id, 'contact.updated', { fields: Object.keys(input) });
+      await this.#deps.signals.fieldsChanged(tx, workspaceId, id, changedFields(current, updated));
       await recordAudit(tx, actor, {
         action: 'contacts.update',
         targetType: 'contact',
@@ -488,6 +512,7 @@ export class ContactsService {
         }
       }
       await tx.delete(contacts).where(eq(contacts.id, id));
+      await this.#deps.signals.contactsChanged(tx, workspaceId);
       // O audit log não guarda o email apagado: só o identificador.
       await recordAudit(tx, actor, { action: 'contacts.delete', targetType: 'contact', targetId: id });
     });

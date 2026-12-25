@@ -68,6 +68,8 @@ export function serializeMessage(row: MessageRow) {
 }
 
 export interface EnqueueInput {
+  /** Id escolhido antes (o link de descadastro já leva o id da mensagem). */
+  id?: string;
   workspaceId: string;
   stream: MessageStream;
   contactId: string | null;
@@ -139,7 +141,7 @@ export class MessagesService {
    */
   async enqueue(input: EnqueueInput): Promise<{ message: MessageRow; created: boolean }> {
     const { db, clock, keys } = this.#deps;
-    const id = uuidv7();
+    const id = input.id ?? uuidv7();
     const tracked = applyTracking(keys, input.html, {
       messageId: id,
       baseUrl: input.tracking.baseUrl,

@@ -20,6 +20,8 @@ export const broadcastMessages = {
     createdAt: 'Criada em',
     audience: 'Audiência',
     lists: 'Listas',
+    segment: 'Filtrar por segmento (opcional)',
+    noSegment: 'Sem filtro: todos os inscritos das listas',
     estimate_one: '{{count}} contato inscrito receberá esta campanha.',
     estimate_other: '{{count}} contatos inscritos receberão esta campanha.',
     sender: 'Remetente',

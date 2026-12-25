@@ -24,6 +24,7 @@ import {
   lists,
   messageEvents,
   messages,
+  segments,
   siloSettings,
   subscriptions,
   workspaces,
@@ -32,6 +33,7 @@ import {
 } from '../db/schema.ts';
 import { QUEUES, type JobQueue } from '../jobs/queue.ts';
 import type { PublicSubscriptionService } from '../lists/public.ts';
+import type { SegmentsService } from '../segments/service.ts';
 import type { SiloKeys } from '../security/keys.ts';
 import { marketingSentToday, MAX_SEND_ATTEMPTS, type SendingRuntime } from '../sending/dispatcher.ts';
 import type { SendersService } from '../sending/senders.ts';
@@ -79,6 +81,8 @@ const abTestSchema = z.object({
 const broadcastShape = {
   name: z.string().trim().min(1).max(200),
   list_ids: z.array(z.uuid()).min(1).max(20),
+  /** Filtro opcional: só quem também está no segmento (calculado na hora do envio). */
+  segment_id: z.uuid().nullable().optional(),
   sender_id: z.uuid(),
   variants: z.array(variantSchema).min(1).max(4),
   ab_test: abTestSchema.nullable().optional(),
@@ -130,7 +134,10 @@ export const recipientQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-export const audienceEstimateSchema = z.object({ list_ids: z.array(z.uuid()).min(1).max(20) });
+export const audienceEstimateSchema = z.object({
+  list_ids: z.array(z.uuid()).min(1).max(20),
+  segment_id: z.uuid().nullable().optional(),
+});
 export const winnerSchema = z.object({ variant_id: z.uuid() });
 
 type BroadcastRow = typeof broadcasts.$inferSelect;
@@ -143,6 +150,7 @@ export function serializeBroadcast(row: BroadcastRow, variants: readonly Variant
     name: row.name,
     status: row.status,
     list_ids: row.listIds,
+    segment_id: row.segmentId,
     sender_id: row.senderId,
     utm: row.utm,
     track_opens: row.trackOpens,
@@ -203,6 +211,7 @@ export interface BroadcastsDeps {
   breaker: CircuitBreaker;
   refreshRate: () => Promise<void>;
   publicUrl: string;
+  segments: SegmentsService;
 }
 
 interface Claimed {
@@ -329,22 +338,37 @@ export class BroadcastsService {
   async estimate(actor: Actor, input: z.infer<typeof audienceEstimateSchema>) {
     const workspaceId = workspaceOf(actor);
     assertCan(actor, 'broadcasts.read');
-    return { recipients: await this.#audienceCount(workspaceId, input.list_ids) };
+    if (input.segment_id) await this.#segment(workspaceId, input.segment_id);
+    return { recipients: await this.#audienceCount(workspaceId, input.list_ids, input.segment_id ?? null) };
   }
 
-  async #audienceCount(workspaceId: string, listIds: readonly string[]): Promise<number> {
+  async #segment(workspaceId: string, id: string) {
     const [row] = await this.#deps.db
-      .select({ n: sql<number>`count(distinct ${subscriptions.contactId})::int` })
-      .from(subscriptions)
-      .innerJoin(contacts, eq(contacts.id, subscriptions.contactId))
-      .where(
-        and(
-          inArray(subscriptions.listId, [...listIds]),
-          eq(subscriptions.status, 'active'),
-          eq(contacts.workspaceId, workspaceId),
-        ),
-      );
-    return row?.n ?? 0;
+      .select()
+      .from(segments)
+      .where(and(eq(segments.id, id), eq(segments.workspaceId, workspaceId)));
+    if (!row) throw problems.unprocessable('Segmento não encontrado.');
+    return row;
+  }
+
+  /** Filtro do segmento sobre `contacts c` (a definição atual, calculada na hora). */
+  async #segmentFilter(workspaceId: string, segmentId: string | null) {
+    if (!segmentId) return sql`true`;
+    const segment = await this.#segment(workspaceId, segmentId);
+    return this.#deps.segments.where(workspaceId, segment.definition);
+  }
+
+  async #audienceCount(workspaceId: string, listIds: readonly string[], segmentId: string | null): Promise<number> {
+    const filter = await this.#segmentFilter(workspaceId, segmentId);
+    const result = await this.#deps.db.execute<{ n: number }>(sql`
+      SELECT count(DISTINCT c.id)::int AS n
+      FROM subscriptions s
+      JOIN contacts c ON c.id = s.contact_id
+      WHERE s.list_id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(listIds)}::jsonb))
+        AND s.status = 'active'
+        AND c.workspace_id = ${workspaceId}::uuid
+        AND ${filter}`);
+    return result.rows[0]?.n ?? 0;
   }
 
   // --- Escrita ---------------------------------------------------------------------------------
@@ -360,6 +384,7 @@ export class BroadcastsService {
       .from(lists)
       .where(and(eq(lists.workspaceId, workspaceId), inArray(lists.id, input.list_ids)));
     if (found.length !== new Set(input.list_ids).size) throw problems.unprocessable('Lista não encontrada.');
+    if (input.segment_id) await this.#segment(workspaceId, input.segment_id);
     await this.#deps.senders.resolve(workspaceId, input.sender_id);
     for (const variant of input.variants) {
       await this.#deps.templates.compiled(workspaceId, variant.template_id);
@@ -400,6 +425,7 @@ export class BroadcastsService {
         workspaceId,
         name: input.name,
         listIds: [...new Set(input.list_ids)],
+        segmentId: input.segment_id ?? null,
         senderId: input.sender_id,
         utm: input.utm ?? {},
         trackOpens: input.track_opens ?? true,
@@ -435,6 +461,7 @@ export class BroadcastsService {
     const merged: BroadcastInput = {
       name: input.name ?? row.name,
       list_ids: input.list_ids ?? row.listIds,
+      segment_id: input.segment_id === undefined ? row.segmentId : input.segment_id,
       sender_id: input.sender_id ?? row.senderId,
       variants: input.variants ?? current.map((v) => ({ template_id: v.templateId, subject: v.subject })),
       ab_test: input.ab_test === undefined ? row.abTest : input.ab_test,
@@ -449,6 +476,7 @@ export class BroadcastsService {
         .set({
           name: merged.name,
           listIds: [...new Set(merged.list_ids)],
+          segmentId: merged.segment_id ?? null,
           senderId: merged.sender_id,
           utm: merged.utm ?? {},
           trackOpens: merged.track_opens ?? true,
@@ -495,7 +523,7 @@ export class BroadcastsService {
       if (variant.templateVersion === null) await this.#deps.templates.compiled(row.workspaceId, variant.templateId);
     }
     if (!row.preparedAt) {
-      const audience = await this.#audienceCount(row.workspaceId, row.listIds);
+      const audience = await this.#audienceCount(row.workspaceId, row.listIds, row.segmentId);
       if (audience === 0) throw problems.unprocessable('As listas escolhidas não têm contatos inscritos.');
       await this.#deps.usage.ensureEmailQuota(audience);
     }
@@ -837,6 +865,7 @@ export class BroadcastsService {
   /** Congela a audiência (uma vez): listas → destinatários, amostra do teste A/B, versões dos templates. */
   async #prepare(row: BroadcastRow): Promise<BroadcastRow | null> {
     const { db, clock } = this.#deps;
+    const segmentFilter = await this.#segmentFilter(row.workspaceId, row.segmentId);
     const result = await db.transaction(async (tx) => {
       const [locked] = await tx.select().from(broadcasts).where(eq(broadcasts.id, row.id)).for('update');
       if (!locked || locked.preparedAt) return locked ?? null;
@@ -864,6 +893,7 @@ export class BroadcastsService {
         WHERE s.list_id IN (SELECT value::uuid FROM jsonb_array_elements_text(${listJson}::jsonb))
           AND s.status = 'active'
           AND c.workspace_id = ${row.workspaceId}::uuid
+          AND ${segmentFilter}
         ON CONFLICT DO NOTHING`);
       const total = inserted.rowCount ?? 0;
       let abState = null as 'testing' | null;

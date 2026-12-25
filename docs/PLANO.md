@@ -434,9 +434,58 @@ lote; linha do tempo do contato; automações em canvas (gatilhos, passos, condi
 
 Critérios de aceite:
 
-- [ ] Segmentos com negação temporal ("não comprou nos últimos 30 dias") corretos em testes com relógio fixo.
-- [ ] Jornada de 3 passos com espera, ramificação e webhook roda até o fim; pausa mantém as jornadas.
-- [ ] Passo "adicionar à lista" não reinscreve descadastrados.
+- [x] Segmentos com negação temporal ("não comprou nos últimos 30 dias") corretos em testes com relógio fixo.
+- [x] Jornada de 3 passos com espera, ramificação e webhook roda até o fim; pausa mantém as jornadas.
+- [x] Passo "adicionar à lista" não reinscreve descadastrados.
+
+### Resultado da Fase 7
+
+- **Prova:** `automations/intelligence.int.test.ts` (PostgreSQL real, relógio fixo) cobre:
+  - eventos em lote: criação de contatos, idempotência por `id`, erros por item, linha do tempo;
+  - segmento "não fez `purchase` nos últimos 30 dias": 2 membros hoje, 3 depois de avançar 25 dias e recalcular;
+  - jornada de 3 passos (espera → condição → webhook ou "adicionar à lista"): a pausa mantém as jornadas;
+    webhook com 503 e depois 200, com assinatura HMAC válida; o contato descadastrado continua descadastrado;
+  - envio de email com `List-Unsubscribe`, saída por meta, modos "uma vez" e "toda vez";
+  - gatilho por data uma vez por dia e limite de automações ativas do plano (422);
+  - gatilhos "entrou no segmento" e "campo mudou", e campanha filtrada por segmento.
+- **Segmentos:** árvore E/OU com até 5 níveis e 50 condições sobre:
+  - campos padrão e personalizados;
+  - listas (com status);
+  - atividade de email (por campanha ou janela);
+  - eventos (contagem, soma de `value_cents`, propriedades).
+
+  A árvore vira SQL com colunas de uma lista fechada e valores sempre como parâmetros. Datas relativas usam
+  o relógio da aplicação: dias de calendário em `America/Sao_Paulo` para campos de data, janela móvel para
+  eventos e emails. O cálculo roda em segundo plano (`segment-refresh`); mudanças em contatos, listas,
+  eventos e rastreamento marcam os segmentos como "sujos", e o agendador recalcula a cada minuto (os
+  segmentos com datas relativas, todo dia). Prévia ao vivo com limite de 5 s.
+
+- **API:** `/v1/segments` (CRUD), `/v1/segments/{id}/members`, `POST /v1/segment-previews`,
+  `POST /v1/events` (até 500, 202), `GET /v1/event-names`, `/v1/automations` (CRUD),
+  `PUT /v1/automations/{id}/state`, `GET /v1/automations/{id}/stats`, `GET /v1/automations/{id}/journeys`
+  e `GET /v1/journeys/{id}`. Campanhas aceitam `segment_id`.
+- **Motor de jornadas:**
+  - **Entrada:** os sinais (lista, segmento, evento, atividade de email, campo, data) gravam a entrada na
+    mesma transação de quem os gerou, por isso a entrada é durável.
+  - **Execução:** cron de 1 min mais um laço de 5 s pegam as jornadas vencidas com `FOR UPDATE SKIP LOCKED`.
+    Cada passo é uma transação e fica registrado em `journey_steps`.
+  - **Email:** o envio usa a fila de mensagens com id idempotente.
+  - **Webhook:** assinado (`x-argos-signature: v1=HMAC(segredo, ts.corpo)`), com 5 tentativas e backoff e
+    proteção SSRF na resolução DNS (`security/outbound.ts`, ADR-0012).
+  - **Edição:** com a automação ativa, mudar o fluxo exige pausar.
+- **Console:**
+  - construtor de condições compartilhado;
+  - segmentos com contagem ao vivo e membros;
+  - automações num canvas (`@xyflow/react`, MIT) com estatísticas por passo e histórico de cada jornada;
+  - filtro por segmento na campanha.
+- **Decidido por padrão (revisável pelo dono):**
+  - email de automação sem lista definida só é pulado se o contato saiu de todas as listas;
+  - "toda vez" não abre uma segunda jornada enquanto a anterior do mesmo contato está ativa;
+  - "remover da lista" apaga só inscrições ativas ou pendentes (o histórico de descadastro fica);
+  - lista com confirmação dupla: o passo "adicionar" cria a inscrição pendente e manda o email de confirmação;
+  - meta = um evento que encerra a jornada com `exit_reason = goal`;
+  - gatilhos por data rodam uma vez por dia;
+  - `OUTBOUND_ALLOW_PRIVATE_NETWORKS` existe só para dev/testes e é recusado em produção.
 
 ## Fase 8 — Engine: IA
 

@@ -18,6 +18,7 @@ import type {
   RecipientStage,
 } from '../sending-api.ts';
 import { useLists } from './contacts.tsx';
+import { useSegments } from './segments.tsx';
 import { useSenders } from './senders.tsx';
 import { useTemplates } from './templates.tsx';
 
@@ -138,6 +139,7 @@ export function BroadcastsPage() {
 interface Draft {
   name: string;
   list_ids: string[];
+  segment_id: string;
   sender_id: string;
   variants: { template_id: string; subject: string }[];
   ab: boolean;
@@ -153,6 +155,7 @@ function draftOf(b: Broadcast | undefined): Draft {
   return {
     name: b?.name ?? '',
     list_ids: b?.list_ids ?? [],
+    segment_id: b?.segment_id ?? '',
     sender_id: b?.sender_id ?? '',
     variants: b?.variants.map((v) => ({ template_id: v.template_id, subject: v.subject ?? '' })) ?? [
       { template_id: '', subject: '' },
@@ -175,6 +178,7 @@ function bodyOf(draft: Draft, defaults: { sender: string; template: string }) {
   return {
     name: draft.name,
     list_ids: draft.list_ids,
+    segment_id: draft.segment_id === '' ? null : draft.segment_id,
     sender_id: draft.sender_id === '' ? defaults.sender : draft.sender_id,
     variants,
     ab_test: draft.ab
@@ -186,13 +190,17 @@ function bodyOf(draft: Draft, defaults: { sender: string; template: string }) {
   };
 }
 
-function AudienceEstimate({ listIds }: { listIds: string[] }) {
+function AudienceEstimate({ listIds, segmentId }: { listIds: string[]; segmentId: string }) {
   const { t } = useTranslation();
-  const key = useWorkspaceKey('audience', listIds);
+  const key = useWorkspaceKey('audience', listIds, segmentId);
   const estimate = useQuery({
     queryKey: key,
     enabled: listIds.length > 0,
-    queryFn: () => api.request<{ recipients: number }>('POST', '/v1/audience-estimates', { list_ids: listIds }),
+    queryFn: () =>
+      api.request<{ recipients: number }>('POST', '/v1/audience-estimates', {
+        list_ids: listIds,
+        segment_id: segmentId === '' ? null : segmentId,
+      }),
   });
   if (!estimate.data) return null;
   return (
@@ -210,6 +218,7 @@ function BroadcastForm({ broadcast, readOnly }: { broadcast: Broadcast | undefin
   const lists = useLists();
   const senders = useSenders();
   const templates = useTemplates();
+  const segmentRows = useSegments().data?.data ?? [];
   const [draft, setDraft] = useState<Draft>(() => draftOf(broadcast));
   const listRows = lists.data?.data ?? [];
   const senderRows = senders.data?.data ?? [];
@@ -272,7 +281,21 @@ function BroadcastForm({ broadcast, readOnly }: { broadcast: Broadcast | undefin
                 }}
               />
             ))}
-            <AudienceEstimate listIds={draft.list_ids} />
+            <SelectField
+              label={t('broadcasts.segment')}
+              value={draft.segment_id}
+              onChange={(event) => {
+                setDraft({ ...draft, segment_id: event.target.value });
+              }}
+            >
+              <option value="">{t('broadcasts.noSegment')}</option>
+              {segmentRows.map((segment) => (
+                <option key={segment.id} value={segment.id}>
+                  {segment.name}
+                </option>
+              ))}
+            </SelectField>
+            <AudienceEstimate listIds={draft.list_ids} segmentId={draft.segment_id} />
           </div>
         </Section>
         <Section title={t('broadcasts.content')}>

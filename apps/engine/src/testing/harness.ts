@@ -171,6 +171,8 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
       snsFetched.push(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
       return Promise.resolve(new Response('<ConfirmSubscriptionResponse/>', { status: 200 }));
     },
+    // Os webhooks das automações vão para um servidor local do teste.
+    outbound: { allowPrivateNetworks: true },
   });
   queue.on(QUEUES.contactImport, (data) => services.imports.process((data as { import_id: string }).import_id));
   const dispatch = async (data: object) => {
@@ -182,6 +184,12 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
   queue.on(QUEUES.broadcastAbDecide, (data) =>
     services.broadcasts.decideAb((data as { broadcast_id: string }).broadcast_id),
   );
+  // Segmentos: o recálculo pedido na criação/edição roda na hora. Jornadas: os testes chamam `runDue`.
+  queue.on(QUEUES.segmentRefresh, async (data) => {
+    const segmentId = (data as { segment_id?: string }).segment_id;
+    if (segmentId) await services.segments.compute(segmentId);
+    else await services.segments.refreshDirty();
+  });
 
   const internal = buildInternalApp({
     version: 'test',

@@ -72,6 +72,11 @@ const envSchema = z.object({
   /** Cookie de sessão com `Secure`. Só desligue em desenvolvimento local sem HTTPS. */
   COOKIE_SECURE: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(168),
+  /**
+   * Webhooks das automações para redes privadas (127.0.0.1, 10.x, 192.168.x): só em desenvolvimento.
+   * Em produção fica desligado (proteção SSRF, ADR-0012).
+   */
+  OUTBOUND_ALLOW_PRIVATE_NETWORKS: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).default(false),
 });
 
 export type EngineConfig = z.infer<typeof envSchema> & { COOKIE_SECURE: boolean };
@@ -81,6 +86,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): EngineConfig {
   if (!result.success) {
     const problems = result.error.issues.map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`).join('\n');
     throw new Error(`Configuração inválida do engine:\n${problems}`);
+  }
+  if (result.data.NODE_ENV === 'production' && result.data.OUTBOUND_ALLOW_PRIVATE_NETWORKS) {
+    throw new Error('Configuração inválida do engine: OUTBOUND_ALLOW_PRIVATE_NETWORKS não vale em produção.');
   }
   return { ...result.data, COOKIE_SECURE: result.data.COOKIE_SECURE ?? result.data.NODE_ENV === 'production' };
 }

@@ -19,6 +19,11 @@ import { Suppressions } from './contacts/suppression.ts';
 import type { Database } from './db/client.ts';
 import { QUEUES, type JobQueue } from './jobs/queue.ts';
 import { BroadcastsService } from './broadcasts/service.ts';
+import { AutomationsService } from './automations/service.ts';
+import { Signals } from './automations/signals.ts';
+import { EventsService } from './events/service.ts';
+import type { OutboundPolicy } from './security/outbound.ts';
+import { SegmentsService } from './segments/service.ts';
 import { PublicSubscriptionService } from './lists/public.ts';
 import { ListsService } from './lists/service.ts';
 import type { SystemMailer } from './mail/system-mail.ts';
@@ -63,6 +68,8 @@ export interface ServiceDeps {
   limiterClock?: LimiterClock;
   /** `fetch` da confirmação da assinatura do SNS (testes). */
   fetch?: typeof fetch;
+  /** Chamadas a URLs do cliente (webhook das automações): redes privadas só em dev/testes. */
+  outbound?: OutboundPolicy;
 }
 
 export function createServices(deps: ServiceDeps) {
@@ -72,8 +79,9 @@ export function createServices(deps: ServiceDeps) {
   const suppressions = new Suppressions(keys);
   const usage = new UsageService({ db, clock, mailer, publicUrl });
   const fields = new FieldsService(db);
-  const contacts = new ContactsService({ db, clock, usage, fields, suppressions });
-  const lists = new ListsService({ db, clock, suppressions, mailer, publicUrl });
+  const signals = new Signals();
+  const contacts = new ContactsService({ db, clock, usage, fields, suppressions, signals });
+  const lists = new ListsService({ db, clock, suppressions, mailer, publicUrl, signals });
   const silo = new SiloService(db, clock, publicUrl);
   const workspaces = new WorkspacesService({ db, clock, keys, mailer, usage, publicUrl });
   const runtime = deps.sending ?? { adapter: null, tenantId: 'dev' };
@@ -113,6 +121,7 @@ export function createServices(deps: ServiceDeps) {
     publicUrl,
     captcha: deps.captcha ?? ((secret) => new TurnstileVerifier(secret)),
   });
+  const segments = new SegmentsService({ db, clock, fields, queue: deps.queue, signals });
   const broadcasts = new BroadcastsService({
     db,
     clock,
@@ -128,7 +137,25 @@ export function createServices(deps: ServiceDeps) {
     breaker,
     refreshRate: () => dispatcher.refreshRate(),
     publicUrl,
+    segments,
   });
+  const automations = new AutomationsService({
+    db,
+    clock,
+    keys,
+    suppressions,
+    usage,
+    lists,
+    segments,
+    templates,
+    senders,
+    messages,
+    publicLists,
+    runtime,
+    publicUrl,
+    outbound: deps.outbound ?? { allowPrivateNetworks: false },
+  });
+  signals.attach(automations);
   return {
     db,
     clock,
@@ -170,7 +197,7 @@ export function createServices(deps: ServiceDeps) {
       verifier: deps.snsVerifier ?? null,
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     }),
-    tracking: new TrackingService(db, clock, keys),
+    tracking: new TrackingService(db, clock, keys, signals),
     sendingHealth: new SendingHealthService(db, clock, messages),
     auth: new AuthService({ db, clock, keys, mailer, sessionTtlHours: deps.sessionTtlHours }),
     apiKeys: new ApiKeysService(db, clock),
@@ -182,10 +209,15 @@ export function createServices(deps: ServiceDeps) {
       usage,
       fields,
       suppressions,
+      signals,
       enqueue: (importId) => deps.queue.send(QUEUES.contactImport, { import_id: importId }),
     }),
     publicLists,
     broadcasts,
+    signals,
+    segments,
+    events: new EventsService({ db, clock, usage, signals }),
+    automations,
   };
 }
 

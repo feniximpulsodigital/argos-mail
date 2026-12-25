@@ -177,6 +177,7 @@ export interface Broadcast {
   name: string;
   status: BroadcastStatus;
   list_ids: string[];
+  segment_id: string | null;
   sender_id: string;
   utm: BroadcastUtm;
   track_opens: boolean;

@@ -50,6 +50,13 @@
       "when": 1798155255492,
       "tag": "0006_broadcasts",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798160849316,
+      "tag": "0007_intelligence",
+      "breakpoints": true
     }
   ]
 }

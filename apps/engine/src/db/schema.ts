@@ -1,6 +1,9 @@
 import type { DnsRecord, LimitsBody, OpenInvoice } from '@argos/shared/internal-api';
+import type { AutomationGraph, AutomationTrigger } from '../automations/graph.ts';
+import type { ConditionNode } from '../segments/conditions.ts';
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -786,6 +789,8 @@ export const broadcasts = pgTable(
     name: text().notNull(),
     status: text().$type<BroadcastStatus>().notNull().default('draft'),
     listIds: uuid().array().notNull(),
+    /** Filtro opcional da audiência: só quem também está no segmento (calculado no início do envio). */
+    segmentId: uuid().references((): AnyPgColumn => segments.id, { onDelete: 'restrict' }),
     senderId: uuid()
       .notNull()
       .references(() => senders.id, { onDelete: 'restrict' }),
@@ -871,3 +876,179 @@ export const broadcastRecipients = pgTable(
     index('broadcast_recipients_queue_idx').on(table.broadcastId, table.status, table.phase),
   ],
 );
+
+// ---------------------------------------------------------------------------------------------
+// Segmentos (seção 5.4)
+
+export type SegmentStatus = 'building' | 'ready';
+
+export const segments = pgTable(
+  'segments',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    description: text(),
+    definition: jsonb().$type<ConditionNode>().notNull(),
+    status: text().$type<SegmentStatus>().notNull().default('building'),
+    /** Algo mudou nos contatos desde o último cálculo (o agendador recalcula). */
+    dirty: boolean().notNull().default(true),
+    /** Tem condição relativa à data de hoje ("nos últimos X dias"): recalcula também todo dia. */
+    relativeDates: boolean().notNull().default(false),
+    contactsCount: integer().notNull().default(0),
+    computedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('segments_workspace_idx').on(table.workspaceId), index('segments_dirty_idx').on(table.dirty)],
+);
+
+/** Quem está no segmento no último cálculo (a entrada dispara automações). */
+export const segmentMembers = pgTable(
+  'segment_members',
+  {
+    segmentId: uuid()
+      .notNull()
+      .references(() => segments.id, { onDelete: 'cascade' }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    addedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.segmentId, table.contactId] }),
+    index('segment_members_contact_idx').on(table.contactId),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Eventos personalizados (seção 5.10)
+
+export const customEvents = pgTable(
+  'custom_events',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    properties: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** Valor do evento em centavos (pedido, assinatura); nulo quando não se aplica. */
+    valueCents: bigint({ mode: 'number' }),
+    /** Id informado pelo cliente (idempotência: o mesmo id não grava duas vezes). */
+    externalId: text(),
+    occurredAt: timestamp({ withTimezone: true }).notNull(),
+    receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('custom_events_contact_idx').on(table.contactId, table.name, table.occurredAt),
+    index('custom_events_workspace_idx').on(table.workspaceId, table.name, table.occurredAt),
+    uniqueIndex('custom_events_external_idx').on(table.workspaceId, table.externalId),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Automações e jornadas (seção 5.11)
+
+export type AutomationStatus = 'draft' | 'active' | 'paused';
+export type EntryMode = 'once' | 'every';
+
+export const automations = pgTable(
+  'automations',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    description: text(),
+    status: text().$type<AutomationStatus>().notNull().default('draft'),
+    trigger: jsonb().$type<AutomationTrigger>().notNull(),
+    /** Condições de entrada (mesmo construtor dos segmentos); nulo = todos que disparam o gatilho. */
+    entryConditions: jsonb().$type<ConditionNode>(),
+    entryMode: text().$type<EntryMode>().notNull().default('once'),
+    /** Meta: quando o contato faz este evento, a jornada termina como concluída. */
+    goalEvent: text(),
+    graph: jsonb().$type<AutomationGraph>().notNull(),
+    /** Último dia (America/Sao_Paulo) em que o gatilho por data rodou. */
+    dateTriggerRunOn: text(),
+    activatedAt: timestamp({ withTimezone: true }),
+    pausedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('automations_workspace_idx').on(table.workspaceId, table.status)],
+);
+
+export type JourneyStatus = 'active' | 'completed' | 'exited' | 'failed';
+
+export const journeys = pgTable(
+  'journeys',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid().notNull(),
+    automationId: uuid()
+      .notNull()
+      .references(() => automations.id, { onDelete: 'cascade' }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    status: text().$type<JourneyStatus>().notNull().default('active'),
+    /** Passo que roda a seguir (nulo = chegou ao fim). */
+    nodeId: text(),
+    nextRunAt: timestamp({ withTimezone: true }).notNull(),
+    /** Fim da espera do passo atual (nulo = ainda não começou a esperar). */
+    waitUntil: timestamp({ withTimezone: true }),
+    /** Tentativas do passo atual (webhook). */
+    attempts: integer().notNull().default(0),
+    /** "uma vez" = 'once'; "toda vez" = a ocorrência do gatilho. Garante que a mesma entrada não duplica. */
+    dedupeKey: text().notNull(),
+    triggerData: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    exitReason: text(),
+    error: text(),
+    claimedAt: timestamp({ withTimezone: true }),
+    enteredAt: timestamp({ withTimezone: true }).notNull(),
+    finishedAt: timestamp({ withTimezone: true }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('journeys_dedupe_idx').on(table.automationId, table.contactId, table.dedupeKey),
+    uniqueIndex('journeys_active_idx')
+      .on(table.automationId, table.contactId)
+      .where(sql`status = 'active'`),
+    index('journeys_due_idx').on(table.status, table.nextRunAt),
+    index('journeys_contact_idx').on(table.contactId),
+    index('journeys_automation_idx').on(table.automationId, table.status),
+  ],
+);
+
+export type JourneyStepOutcome = 'completed' | 'skipped' | 'error';
+
+/** Histórico por passo (as estatísticas da automação saem daqui). */
+export const journeySteps = pgTable(
+  'journey_steps',
+  {
+    id: uuid().primaryKey(),
+    journeyId: uuid()
+      .notNull()
+      .references(() => journeys.id, { onDelete: 'cascade' }),
+    automationId: uuid().notNull(),
+    nodeId: text().notNull(),
+    nodeType: text().notNull(),
+    outcome: text().$type<JourneyStepOutcome>().notNull(),
+    /** Saída escolhida numa ramificação (sim/não, variação, status na lista). */
+    branch: text(),
+    detail: jsonb().$type<Record<string, unknown>>(),
+    occurredAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('journey_steps_journey_idx').on(table.journeyId, table.occurredAt),
+    index('journey_steps_node_idx').on(table.automationId, table.nodeId),
+  ],
+);
+

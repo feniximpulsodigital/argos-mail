@@ -15,6 +15,10 @@ export const QUEUES = {
   broadcastSend: 'broadcast-send',
   broadcastAbDecide: 'broadcast-ab-decide',
   broadcastScheduler: 'broadcast-scheduler',
+  /** Segmentos: recálculo de um segmento (ou dos marcados); automações: jornadas vencidas e gatilhos por data. */
+  segmentRefresh: 'segment-refresh',
+  journeyRun: 'journey-run',
+  automationScheduler: 'automation-scheduler',
 } as const;
 
 /** Retentativa com backoff nas filas de envio; o "enviado" só conta o que o provedor aceitou. */
@@ -27,6 +31,9 @@ const QUEUE_OPTIONS: Partial<
   'broadcast-send': { retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 1800 },
   'broadcast-ab-decide': { retryLimit: 3, retryDelay: 60, expireInSeconds: 600 },
   'broadcast-scheduler': { retryLimit: 0, retryDelay: 0, expireInSeconds: 120 },
+  'segment-refresh': { retryLimit: 2, retryDelay: 30, expireInSeconds: 900 },
+  'journey-run': { retryLimit: 0, retryDelay: 0, expireInSeconds: 300 },
+  'automation-scheduler': { retryLimit: 0, retryDelay: 0, expireInSeconds: 300 },
 };
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

@@ -26,6 +26,7 @@ import {
 import type { UsageService } from '../usage/service.ts';
 import { inspectCsv, parseCsv, suggestMapping } from './csv.ts';
 import { coerceFieldValue, type FieldsService } from './fields.ts';
+import type { Signals } from '../automations/signals.ts';
 import type { Suppressions } from './suppression.ts';
 
 export const MAX_IMPORT_BYTES = 30 * 1024 * 1024;
@@ -51,6 +52,7 @@ export interface ImportsDeps {
   usage: UsageService;
   fields: FieldsService;
   suppressions: Suppressions;
+  signals: Signals;
   /** Coloca o processamento na fila (pg-boss); nos testes, processa na hora. */
   enqueue: (importId: string) => Promise<void>;
 }
@@ -451,6 +453,7 @@ export class ImportsService {
             .onConflictDoNothing()
             .returning({ id: contacts.id, email: contacts.email, inserted: sql<boolean>`true` });
       const created = written.filter((w) => w.inserted);
+      await this.#deps.signals.contactsChanged(tx, workspaceId);
       report.created += created.length;
       report.updated += written.length - created.length;
       if (created.length > 0) {
@@ -518,6 +521,14 @@ export class ImportsService {
             status: subscriptions.status,
           });
         const active = inserted.filter((s) => s.status === 'active');
+        for (const list of listRows) {
+          await this.#deps.signals.listJoined(
+            tx,
+            workspaceId,
+            list.id,
+            active.filter((s) => s.listId === list.id).map((s) => s.contactId),
+          );
+        }
         if (active.length > 0) {
           await tx.insert(consentRecords).values(
             active.map((s) => ({

@@ -1,4 +1,5 @@
 import { broadcastMessages } from './messages-broadcasts.ts';
+import { intelligenceMessages } from './messages-intelligence.ts';
 import { sendingMessages } from './messages-sending.ts';
 
 export const messages = {
@@ -37,6 +38,8 @@ export const messages = {
         logout: 'Sair',
         groupSending: 'Envio',
         broadcasts: 'Campanhas',
+        segments: 'Segmentos',
+        automations: 'Automações',
         domains: 'Domínios',
         senders: 'Remetentes',
         templates: 'Templates',
@@ -209,6 +212,14 @@ export const messages = {
         noEvents: 'Nenhum evento ainda.',
       },
       events: {
+        event: 'Evento recebido',
+        automation: {
+          entered: 'Entrou numa automação',
+          completed: 'Concluiu uma automação',
+          exited: 'Saiu de uma automação',
+          failed: 'Jornada de automação falhou',
+          goal: 'Atingiu a meta de uma automação',
+        },
         contact: { created: 'Contato criado', updated: 'Dados atualizados', imported: 'Importado de planilha' },
         consent: { tracking: 'Consentimento de rastreamento' },
         subscription: {
@@ -217,6 +228,7 @@ export const messages = {
           unsubscribed: 'Saiu de uma lista',
           bounced: 'Email rejeitado pelo provedor',
           complained: 'Marcou como spam',
+          removed: 'Removido de uma lista',
         },
       },
       subscriptionStatus: {
@@ -459,6 +471,7 @@ export const messages = {
       },
       ...sendingMessages,
       ...broadcastMessages,
+      ...intelligenceMessages,
     },
   },
 } as const;

@@ -8,10 +8,11 @@
 import type { Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
 import { generateToken, hashToken, problems } from '@argos/server-kit';
-import { and, asc, count, desc, eq, lt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertCan, recordAudit, requirePermission, workspaceOf } from '../access/audit.ts';
 import type { Actor } from '../access/permissions.ts';
+import type { Signals } from '../automations/signals.ts';
 import { addContactEvent, type ContactRow } from '../contacts/service.ts';
 import type { Suppressions } from '../contacts/suppression.ts';
 import type { Database, DbExecutor } from '../db/client.ts';
@@ -51,7 +52,7 @@ export const membersQuerySchema = z.object({
   status: z.enum(['active', 'pending', 'unsubscribed', 'bounced', 'complained']).optional(),
 });
 
-type ListRow = typeof lists.$inferSelect;
+export type ListRow = typeof lists.$inferSelect;
 
 export function serializeList(row: ListRow, counts?: Partial<Record<SubscriptionStatus, number>>) {
   return {
@@ -81,7 +82,12 @@ export interface ListsDeps {
   suppressions: Suppressions;
   mailer: SystemMailer;
   publicUrl: string;
+  signals: Signals;
 }
+
+/** Resultado de "adicionar à lista" pela automação. */
+export type AutomationListAdd =
+  { result: 'added' | 'already' } | { result: 'pending'; token: string } | { result: 'refused'; reason: string };
 
 export interface StatusChange {
   list: ListRow;
@@ -294,6 +300,10 @@ export class ListsService {
       ...(status === 'unsubscribed' ? { unsubscribedAt: now } : {}),
       updatedAt: now,
     };
+    const [previous] = await tx
+      .select({ status: subscriptions.status })
+      .from(subscriptions)
+      .where(and(eq(subscriptions.listId, list.id), eq(subscriptions.contactId, contact.id)));
     await tx
       .insert(subscriptions)
       .values({ listId: list.id, contactId: contact.id, workspaceId: list.workspaceId, createdAt: now, ...values })
@@ -321,6 +331,69 @@ export class ListsService {
       list_name: list.name,
       source,
     });
+    if (status === 'active' && previous?.status !== 'active') {
+      await this.#deps.signals.listJoined(tx, list.workspaceId, list.id, [contact.id]);
+    } else if (previous?.status !== status) {
+      await this.#deps.signals.contactsChanged(tx, list.workspaceId);
+    }
+  }
+
+  /**
+   * "Adicionar à lista" de uma automação: as mesmas regras da inscrição pela equipe, mas **nunca**
+   * reinscreve quem saiu, deu bounce ou reclamou (não há a opção `resubscribe`). Lista com confirmação
+   * dupla fica pendente e o contato recebe o email de confirmação (enviado por quem chamou, depois do commit).
+   */
+  async addFromAutomation(
+    tx: DbExecutor,
+    list: ListRow,
+    contact: ContactRow,
+    actor: Actor,
+  ): Promise<AutomationListAdd> {
+    const current = await this.subscription(list.id, contact.id, tx);
+    if (current?.status === 'active') return { result: 'already' };
+    if (current?.status === 'pending') return { result: 'already' };
+    if (current) return { result: 'refused', reason: `status na lista: ${current.status}` };
+    const suppression = await this.#deps.suppressions.stateFor(tx, list.workspaceId, contact.email);
+    if (suppression.global) return { result: 'refused', reason: `destinatário suprimido (${suppression.global})` };
+    if (suppression.lists.has(list.id)) return { result: 'refused', reason: 'saiu desta lista antes' };
+    if (list.doubleOptIn) {
+      const token = generateToken();
+      await this.applyStatus(tx, {
+        list,
+        contact,
+        status: 'pending',
+        source: 'automation',
+        actor,
+        confirmToken: token,
+      });
+      return { result: 'pending', token };
+    }
+    await this.applyStatus(tx, { list, contact, status: 'active', source: 'automation', actor });
+    return { result: 'added' };
+  }
+
+  /** "Remover da lista" de uma automação: tira a inscrição sem registrar descadastro (o contato não pediu). */
+  async removeFromAutomation(tx: DbExecutor, list: ListRow, contact: ContactRow): Promise<boolean> {
+    const removed = await tx
+      .delete(subscriptions)
+      .where(
+        and(
+          eq(subscriptions.listId, list.id),
+          eq(subscriptions.contactId, contact.id),
+          // Quem saiu (ou deu bounce/reclamou) continua registrado: a memória do descadastro fica.
+          inArray(subscriptions.status, ['active', 'pending']),
+        ),
+      )
+      .returning({ status: subscriptions.status });
+    if (removed.length === 0) return false;
+    await addContactEvent(tx, list.workspaceId, contact.id, 'subscription.removed', {
+      list_id: list.id,
+      list_name: list.name,
+      source: 'automation',
+      previous: removed[0]?.status,
+    });
+    await this.#deps.signals.contactsChanged(tx, list.workspaceId);
+    return true;
   }
 
   /** Inscrição feita pela equipe (console/API/importação individual). */

@@ -24,6 +24,7 @@ import { MasterClient, type MasterLink } from './silo/master-client.ts';
 const importJobSchema = z.object({ import_id: z.uuid() });
 const sendJobSchema = z.object({ message_id: z.uuid() });
 const broadcastJobSchema = z.object({ broadcast_id: z.uuid() });
+const segmentJobSchema = z.object({ segment_id: z.uuid().optional() });
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'engine' });
@@ -89,6 +90,7 @@ const services = createServices({
   // Sem master (dev isolado), domínios verificam na hora por um registro local.
   domainRegistry: masterClient ?? new LocalDomainRegistry(),
   snsVerifier: config.SNS_TOPIC_ARNS.length > 0 ? new SnsVerifier({ topicArns: config.SNS_TOPIC_ARNS }) : null,
+  outbound: { allowPrivateNetworks: config.OUTBOUND_ALLOW_PRIVATE_NETWORKS },
 });
 
 const runsHttp = config.ENGINE_ROLE !== 'worker';
@@ -161,6 +163,39 @@ if (runsWorkers) {
     if (started > 0) log.info({ started }, 'campanhas agendadas iniciadas');
   });
   await queue.schedule(QUEUES.broadcastScheduler, '* * * * *');
+
+  // Segmentos: o recálculo de um segmento recém-editado entra na fila; os marcados, a cada minuto.
+  await queue.work(QUEUES.segmentRefresh, async (data) => {
+    const { segment_id: segmentId } = segmentJobSchema.parse(data);
+    if (segmentId) await services.segments.compute(segmentId);
+    else await services.segments.refreshDirty();
+  });
+  // Automações: a cada minuto, gatilhos por data, segmentos marcados e jornadas vencidas.
+  await queue.work(QUEUES.automationScheduler, async () => {
+    const entered = await services.automations.runDateTriggers();
+    if (entered > 0) log.info({ entered }, 'gatilhos por data');
+    await services.segments.refreshDirty();
+    await services.automations.runDue();
+  });
+  await queue.schedule(QUEUES.automationScheduler, '* * * * *');
+  await queue.work(QUEUES.journeyRun, async () => {
+    await services.automations.runDue();
+  });
+  // Entre um minuto e outro, um laço curto pega as jornadas que acabaram de entrar (espera "0").
+  let journeysRunning = false;
+  const journeyTimer = setInterval(() => {
+    if (journeysRunning) return;
+    journeysRunning = true;
+    services.automations
+      .runDue({ budgetMs: 4000 })
+      .catch((error: unknown) => {
+        log.warn({ err: error }, 'falha ao rodar jornadas');
+      })
+      .finally(() => {
+        journeysRunning = false;
+      });
+  }, 5000);
+  journeyTimer.unref();
 }
 
 if (publicApp) await publicApp.listen({ host: config.HOST, port: config.PORT });
