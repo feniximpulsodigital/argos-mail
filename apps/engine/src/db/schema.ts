@@ -42,6 +42,17 @@ export interface SiloSuspension {
   open_invoice: OpenInvoice | null;
 }
 
+export interface SiloBrand {
+  name: string | null;
+  /** Arquivo do gerenciador (imagem pública) ou URL https. */
+  logo_url: string | null;
+  primary_color: string | null;
+  accent_color: string | null;
+}
+
+/** pending: esperando o CNAME; active: ligado no orquestrador; failed: erro (com o motivo). */
+export type ConsoleDomainStatus = 'pending' | 'active' | 'failed';
+
 /** Linha única com a identidade do silo e os limites recebidos do master (bootstrap / PUT /internal/limits). */
 export const siloSettings = pgTable(
   'silo_settings',
@@ -55,6 +66,13 @@ export const siloSettings = pgTable(
     suspension: jsonb().$type<SiloSuspension>(),
     /** O owner pode exigir 2FA de todos os membros (seção 5.1). */
     requireTotp: boolean().notNull().default(false),
+    /** Marca própria (seção 5.1, recurso `white_label`): nome, logo e cores no console e nas páginas públicas. */
+    brand: jsonb().$type<SiloBrand>(),
+    /** Domínio próprio do console (recurso `custom_console_domain`). */
+    consoleDomain: text(),
+    consoleDomainStatus: text().$type<ConsoleDomainStatus>(),
+    consoleDomainError: text(),
+    consoleDomainCheckedAt: timestamp({ withTimezone: true }),
     bootstrappedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -174,6 +192,17 @@ export const workspaces = pgTable('workspaces', {
   trackWithoutConsent: boolean().notNull().default(true),
   /** Domínio de rastreamento próprio (CNAME para o console); nulo = URL pública do silo. */
   trackingDomain: text(),
+  /**
+   * Retenção de dados (seção 5.13), em dias; nulo = guardar (o histórico de mensagens também respeita
+   * o limite do plano, `message_retention_days`, o que for menor).
+   */
+  retentionMessagesDays: integer(),
+  retentionContactEventsDays: integer(),
+  retentionCustomEventsDays: integer(),
+  retentionJourneysDays: integer(),
+  retentionAiConversationsDays: integer(),
+  /** Contato sem inscrição ativa, sem mensagem e sem evento há X dias é apagado. */
+  retentionInactiveContactsDays: integer(),
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
@@ -779,6 +808,23 @@ export interface BroadcastAbTest {
 /** Teste A/B: enviando a amostra → esperando o resultado → vencedora escolhida (envia o restante). */
 export type AbState = 'testing' | 'waiting' | 'decided';
 
+export interface BroadcastVariantCounts {
+  variantId: string | null;
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+}
+
+export interface BroadcastReportSnapshot {
+  variants: BroadcastVariantCounts[];
+  links: { url: string; clicks: number; unique: number }[];
+  frozen_at: string;
+}
+
 export const broadcasts = pgTable(
   'broadcasts',
   {
@@ -812,6 +858,8 @@ export const broadcasts = pgTable(
     completedAt: timestamp({ withTimezone: true }),
     canceledAt: timestamp({ withTimezone: true }),
     failureReason: text(),
+    /** Relatório congelado antes de a retenção apagar as mensagens da campanha (seção 5.13). */
+    reportSnapshot: jsonb().$type<BroadcastReportSnapshot>(),
     createdByUserId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -1215,4 +1263,94 @@ export const oauthGrants = pgTable(
     revokedAt: timestamp({ withTimezone: true }),
   },
   (table) => [index('oauth_grants_user_idx').on(table.userId, table.workspaceId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Webhooks de saída (seção 5.12)
+
+export type WebhookEndpointStatus = 'active' | 'disabled';
+
+export const webhookEndpoints = pgTable(
+  'webhook_endpoints',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    url: text().notNull(),
+    description: text(),
+    events: text().array().notNull(),
+    /** Filtro opcional: só eventos de contatos desta lista (ou deste segmento). Sem FK: lista apagada = nada passa. */
+    listId: uuid(),
+    segmentId: uuid(),
+    secretEnc: text().notNull(),
+    status: text().$type<WebhookEndpointStatus>().notNull().default('active'),
+    /** `gone` (410), `failures` (falhas sustentadas) ou `manual`. */
+    disabledReason: text(),
+    disabledAt: timestamp({ withTimezone: true }),
+    consecutiveFailures: integer().notNull().default(0),
+    failingSince: timestamp({ withTimezone: true }),
+    lastSuccessAt: timestamp({ withTimezone: true }),
+    lastFailureAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('webhook_endpoints_workspace_idx').on(table.workspaceId, table.status)],
+);
+
+export type WebhookDeliveryStatus = 'pending' | 'sending' | 'succeeded' | 'failed' | 'canceled';
+
+/** Fila de saída (outbox): gravada na mesma transação do evento; um worker reivindica (SKIP LOCKED) e entrega. */
+export const webhookDeliveries = pgTable(
+  'webhook_deliveries',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid().notNull(),
+    endpointId: uuid()
+      .notNull()
+      .references(() => webhookEndpoints.id, { onDelete: 'cascade' }),
+    eventId: uuid().notNull(),
+    eventType: text().notNull(),
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+    status: text().$type<WebhookDeliveryStatus>().notNull().default('pending'),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp({ withTimezone: true }).notNull(),
+    lockedUntil: timestamp({ withTimezone: true }),
+    lastAttemptAt: timestamp({ withTimezone: true }),
+    responseStatus: integer(),
+    responseBody: text(),
+    error: text(),
+    durationMs: integer(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    index('webhook_deliveries_due_idx').on(table.status, table.nextAttemptAt),
+    index('webhook_deliveries_endpoint_idx').on(table.endpointId, table.createdAt),
+  ],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Arquivos (seção 5.13)
+
+export type FileStatus = 'pending' | 'ready';
+
+export const files = pgTable(
+  'files',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Chave no bucket (prefixo do workspace + id + nome saneado). */
+    objectKey: text().notNull().unique(),
+    name: text().notNull(),
+    contentType: text().notNull(),
+    sizeBytes: bigint({ mode: 'number' }).notNull(),
+    status: text().$type<FileStatus>().notNull().default('pending'),
+    createdBy: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    confirmedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index('files_workspace_idx').on(table.workspaceId, table.status, table.createdAt)],
 );

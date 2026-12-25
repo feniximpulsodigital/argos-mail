@@ -37,6 +37,11 @@ export interface Orchestrator {
   ensureEngine(spec: SiloSpec): Promise<void>;
   /** Liga o domínio público ao engine e devolve a URL pública. */
   ensureDomain(spec: SiloSpec): Promise<{ publicUrl: string }>;
+  /**
+   * Domínio próprio do console (CNAME do cliente para o subdomínio do silo): liga o host ao engine,
+   * com certificado próprio. `null` desliga. Um por silo.
+   */
+  setCustomDomain(projectName: string, host: string | null): Promise<void>;
   /** URL pela qual o master alcança a API interna do engine. */
   internalUrl(spec: SiloSpec): Promise<string>;
   startEngine(projectName: string): Promise<void>;

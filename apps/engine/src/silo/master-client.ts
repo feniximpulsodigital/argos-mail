@@ -79,6 +79,21 @@ export class MasterClient {
     await this.#domainCall('removeSendingDomain', domain);
   }
 
+  /** Domínio próprio do console: o master liga no orquestrador (nulo = desligar). */
+  async setConsoleDomain(domain: string | null): Promise<void> {
+    const spec = masterInternalRoutes.consoleDomain;
+    await callInternal({
+      baseUrl: this.#link.masterUrl,
+      secret: this.#link.secret,
+      method: spec.method,
+      path: spec.path,
+      body: { tenant_id: this.#link.tenantId, domain },
+      response: spec.response,
+      timeoutMs: 60_000,
+      ...(this.#fetch ? { fetch: this.#fetch } : {}),
+    });
+  }
+
   async sendSystemEmail(email: { to: string; subject: string; text: string; html: string }): Promise<void> {
     await callInternal({
       baseUrl: this.#link.masterUrl,

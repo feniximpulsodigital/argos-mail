@@ -64,6 +64,25 @@ export function isBlockedAddress(address: string): boolean {
   return blocked.check(address, 'ipv6');
 }
 
+/**
+ * Metadata da nuvem (credenciais da máquina): bloqueado **sempre**, mesmo com redes privadas liberadas
+ * em dev. 169.254.0.0/16 cobre AWS, GCP, Azure, Oracle e DigitalOcean; fd00:ec2::254 é o IPv6 da AWS.
+ */
+const metadata = new BlockList();
+metadata.addSubnet('169.254.0.0', 16, 'ipv4');
+metadata.addAddress('100.100.100.200', 'ipv4');
+metadata.addAddress('fd00:ec2::254', 'ipv6');
+const METADATA_HOSTS = new Set(['metadata', 'metadata.google.internal', 'metadata.goog', 'instance-data']);
+
+export function isMetadataAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return metadata.check(address, 'ipv4');
+  if (family !== 6) return false;
+  const mapped = /^(?:::ffff:|::)(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(address)?.[1];
+  if (mapped) return metadata.check(mapped, 'ipv4');
+  return metadata.check(address, 'ipv6');
+}
+
 export interface OutboundPolicy {
   /** Só em desenvolvimento e testes (o alvo é um servidor local). */
   allowPrivateNetworks: boolean;
@@ -97,6 +116,9 @@ export function checkOutboundUrl(raw: string, policy: OutboundPolicy): URL {
   }
   if (url.username || url.password) throw new OutboundError('A URL não pode ter usuário e senha.', false);
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (METADATA_HOSTS.has(host.toLowerCase().replace(/\.$/, '')) || (isIP(host) !== 0 && isMetadataAddress(host))) {
+    throw new OutboundError('O endereço da URL é de metadata da nuvem.', false);
+  }
   if (!policy.allowPrivateNetworks) {
     if (isIP(host) !== 0 && isBlockedAddress(host)) {
       throw new OutboundError('O endereço da URL é de uma rede privada ou reservada.', false);
@@ -118,7 +140,10 @@ function safeLookup(policy: OutboundPolicy) {
         return;
       }
       const list = addresses;
-      if (!policy.allowPrivateNetworks && list.some((a) => isBlockedAddress(a.address))) {
+      const refused = policy.allowPrivateNetworks
+        ? list.some((a) => isMetadataAddress(a.address))
+        : list.some((a) => isBlockedAddress(a.address));
+      if (refused) {
         callback(
           Object.assign(new Error('O endereço resolvido é de uma rede privada ou reservada.'), { code: 'EBLOCKED' }),
           [],

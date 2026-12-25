@@ -551,9 +551,37 @@ Cloudflare, Turnstile.
 
 Critérios de aceite:
 
-- [ ] Entrega de webhook não duplica com 2 workers concorrentes (teste de integração).
-- [ ] URL de webhook para IP privado/metadata é recusada (teste SSRF).
-- [ ] Retenção apaga o que deve e nada além (teste com relógio fixo).
+- [x] Entrega de webhook não duplica com 2 workers concorrentes (teste de integração).
+- [x] URL de webhook para IP privado/metadata é recusada (teste SSRF).
+- [x] Retenção apaga o que deve e nada além (teste com relógio fixo).
+
+### Resultado da Fase 9
+
+- **Prova:** quatro arquivos de integração no engine (PostgreSQL real) e testes no master.
+  - `webhooks/webhooks.int.test.ts` (11 testes):
+    - dois workers concorrentes entregam 30 webhooks sem duplicar (`FOR UPDATE SKIP LOCKED`);
+    - metadata da nuvem é recusada sempre; IP privado, loopback e nomes locais na política estrita;
+    - assinatura HMAC conferida; backoff (1 min, 5 min…); 410 desativa; falhas por mais de 24 h desativam;
+    - filtro por lista; eventos de email; 403 com `required_permission`.
+  - `retention/retention.int.test.ts`: relógio fixo, contagens exatas por tipo, segunda execução apaga zero,
+    supressão preservada, relatório da campanha congelado antes de apagar as mensagens.
+  - `files/files.int.test.ts`: cota do plano, tipo recusado, objeto maior que o declarado descartado,
+    uploads abandonados limpos e um teste com **SeaweedFS real** (PUT pré-assinado, HEAD, GET).
+  - `silo/branding.int.test.ts`: marca só com o recurso do plano, domínio do console
+    (pendente → ativo → troca → 409 → remoção) e Cloudflare (registros criados, conflito, DMARC mantido, token
+    fora do log).
+  - Master: rota interna `PUT /internal/console-domain` (assinatura, 409 para domínio de outro cliente) e
+    teste de contrato do Easypanel para o domínio próprio.
+- **Webhooks:** 15 eventos (contatos, inscrições e email), saída transacional (gravada na mesma transação do
+  evento), 7 tentativas, histórico com reenvio, teste e troca de segredo.
+- **Arquivos:** upload direto no bucket S3 (SeaweedFS em dev), link permanente `/f/<id>/<nome>` (CDN opcional).
+- **Retenção:** por workspace e por tipo de dado; para mensagens vale o menor entre o workspace e o plano.
+- **Marca própria e domínio do console:** cores e logo no console e nas páginas públicas; CNAME verificado
+  pelo engine e roteamento criado pelo master no Easypanel.
+- **Cloudflare:** [docs/integracoes/cloudflare.md](integracoes/cloudflare.md). Turnstile já existia desde a
+  Fase 4 (formulários públicos).
+- **A confirmar num Easypanel real:** certificado do domínio próprio e `deleteDomain`
+  ([easypanel.md](integracoes/easypanel.md)).
 
 ## Fase 10 — Produção
 

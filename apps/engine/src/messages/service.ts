@@ -22,6 +22,7 @@ import {
 import { QUEUES, type JobQueue } from '../jobs/queue.ts';
 import type { SiloKeys } from '../security/keys.ts';
 import { applyTracking } from '../sending/tracking.ts';
+import { emitMessageEvent } from '../webhooks/outbox.ts';
 
 export type MessageRow = typeof messages.$inferSelect;
 
@@ -115,6 +116,7 @@ export async function addMessageEvent(
     data,
     occurredAt,
   });
+  await emitMessageEvent(db, message, kind, data, occurredAt);
 }
 
 export function queueFor(stream: MessageStream) {

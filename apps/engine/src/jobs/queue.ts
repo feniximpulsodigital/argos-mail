@@ -19,6 +19,8 @@ export const QUEUES = {
   segmentRefresh: 'segment-refresh',
   journeyRun: 'journey-run',
   automationScheduler: 'automation-scheduler',
+  /** Webhooks de saída: a cada minuto (e um laço curto no processo) entrega as vencidas. */
+  webhookDeliver: 'webhook-deliver',
 } as const;
 
 /** Retentativa com backoff nas filas de envio; o "enviado" só conta o que o provedor aceitou. */
@@ -34,6 +36,7 @@ const QUEUE_OPTIONS: Partial<
   'segment-refresh': { retryLimit: 2, retryDelay: 30, expireInSeconds: 900 },
   'journey-run': { retryLimit: 0, retryDelay: 0, expireInSeconds: 300 },
   'automation-scheduler': { retryLimit: 0, retryDelay: 0, expireInSeconds: 300 },
+  'webhook-deliver': { retryLimit: 0, retryDelay: 0, expireInSeconds: 300 },
 };
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

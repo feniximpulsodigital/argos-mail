@@ -40,6 +40,12 @@ export class FakeOrchestrator implements Orchestrator {
     await this.#record('ensureDomain', spec);
     return { publicUrl: `http://${spec.publicHost}` };
   };
+  readonly customDomains = new Map<string, string>();
+  setCustomDomain = async (project: string, host: string | null) => {
+    await this.#record(`customDomain:${project}:${host ?? '-'}`);
+    if (host === null) this.customDomains.delete(project);
+    else this.customDomains.set(project, host);
+  };
   internalUrl = (spec: SiloSpec) => Promise.resolve(`http://engine.${spec.projectName}.test`);
   startEngine = (project: string) => this.#record(`start:${project}`);
   stopEngine = (project: string) => this.#record(`stop:${project}`);

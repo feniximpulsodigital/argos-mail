@@ -7,6 +7,7 @@ import { api } from '../api.ts';
 import { Cell, ConfirmButton, Empty, ErrorAlert, PageHeader, Section, Table } from '../components.tsx';
 import { useConsole } from '../console-context.tsx';
 import { formatDateTime } from '../format.ts';
+import type { CloudflareResult } from '../ecosystem-api.ts';
 import type { DomainStatus, SendingDomain } from '../sending-api.ts';
 
 const STATUS_TONE: Record<DomainStatus, 'success' | 'warning' | 'error'> = {
@@ -41,6 +42,72 @@ function CopyButton({ value }: { value: string }) {
     >
       {copied ? t('domains.copied') : t('domains.copy')}
     </Button>
+  );
+}
+
+const OUTCOME_TONE: Record<CloudflareResult['outcome'], 'success' | 'info' | 'warning' | 'error'> = {
+  created: 'success',
+  exists: 'info',
+  skipped: 'info',
+  conflict: 'warning',
+  error: 'error',
+};
+
+/** Cria os registros direto na Cloudflare com um token informado na hora (não é guardado). */
+function CloudflareSetup({ domain, onDone }: { domain: SendingDomain; onDone: () => void }) {
+  const { t } = useTranslation();
+  const [token, setToken] = useState('');
+  const setup = useMutation({
+    mutationFn: () =>
+      api.request<{ results: CloudflareResult[] }>('POST', `/v1/sending-domains/${domain.id}/cloudflare-setups`, {
+        api_token: token.trim(),
+      }),
+    onSuccess: () => {
+      setToken('');
+      onDone();
+    },
+  });
+  return (
+    <div className="rounded border border-slate-200 p-3">
+      <h3 className="mb-1 font-semibold">{t('cloudflare.title')}</h3>
+      <p className="mb-2 text-slate-600">{t('cloudflare.intro')}</p>
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setup.mutate();
+        }}
+      >
+        <TextField
+          label={t('cloudflare.token')}
+          type="password"
+          autoComplete="off"
+          required
+          minLength={20}
+          value={token}
+          onChange={(event) => {
+            setToken(event.target.value);
+          }}
+        />
+        <Button type="submit" variant="secondary" disabled={setup.isPending}>
+          {t('cloudflare.submit')}
+        </Button>
+      </form>
+      <ErrorAlert error={setup.error} />
+      {setup.data && (
+        <ul className="mt-2 flex flex-col gap-1">
+          {setup.data.results.map((result) => (
+            <li key={`${result.type}-${result.name}-${result.purpose}`} className="flex flex-wrap items-center gap-2">
+              <Badge tone={OUTCOME_TONE[result.outcome]}>{t(`cloudflare.outcomes.${result.outcome}`)}</Badge>
+              <code className="text-xs">
+                {result.type} {result.name}
+              </code>
+              {result.detail && <span className="text-xs text-slate-500">{result.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -176,6 +243,15 @@ function DomainCard({ domain, canWrite }: { domain: SendingDomain; canWrite: boo
               )}
             </div>
           </div>
+        )}
+
+        {canWrite && domain.status !== 'verified' && providerId === 'cloudflare' && (
+          <CloudflareSetup
+            domain={domain}
+            onDone={() => {
+              void refresh();
+            }}
+          />
         )}
 
         {canWrite && (

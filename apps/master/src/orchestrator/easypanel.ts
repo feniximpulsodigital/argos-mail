@@ -29,6 +29,8 @@ export interface EasypanelOptions {
   backupStorageProviderId?: string | null;
   /** Resolvedor de certificado do Traefik do Easypanel (a confirmar; vazio = padrão do painel). */
   certificateResolver?: string;
+  /** Emissor do certificado dos domínios próprios dos clientes (padrão: o do Easypanel, vazio). */
+  customDomainCertificateResolver?: string;
   /** Credenciais do registry da imagem do engine (GHCR privado). */
   registry?: { username: string; password: string } | null;
   fetch?: typeof fetch;
@@ -167,6 +169,33 @@ export class EasypanelOrchestrator implements Orchestrator {
       },
     });
     return { publicUrl };
+  }
+
+  async setCustomDomain(projectName: string, host: string | null): Promise<void> {
+    const id = `${projectName}-console`;
+    const domains = await this.#get('listDomains', { projectName, serviceName: ENGINE_SERVICE });
+    const current = (Array.isArray(domains) ? domains : []).map(asRecord).find((d) => d?.['id'] === id);
+    if (current?.['host'] === host) return;
+    if (current) await this.#post('deleteDomain', { id });
+    if (host === null) return;
+    await this.#post('createDomain', {
+      id,
+      host,
+      https: true,
+      path: '/',
+      wildcard: false,
+      middlewares: [],
+      // O certificado curinga não cobre o domínio do cliente: vale o emissor padrão (desafio HTTP).
+      certificateResolver: this.#options.customDomainCertificateResolver ?? '',
+      destinationType: 'service',
+      serviceDestination: {
+        projectName,
+        serviceName: ENGINE_SERVICE,
+        port: ENGINE_PUBLIC_PORT,
+        protocol: 'http',
+        path: '/',
+      },
+    });
   }
 
   internalUrl(spec: SiloSpec): Promise<string> {

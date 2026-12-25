@@ -18,6 +18,7 @@ import type { Suppressions } from '../contacts/suppression.ts';
 import type { Database, DbExecutor } from '../db/client.ts';
 import { consentRecords, contacts, lists, subscriptions } from '../db/schema.ts';
 import { systemEmails, type SystemMailer } from '../mail/system-mail.ts';
+import { emitSubscriptionEvents } from '../webhooks/outbox.ts';
 
 export const CONFIRM_TTL_DAYS = 7;
 /** Não reenvia o email de confirmação para o mesmo endereço antes disto (evita usar o formulário para lotar uma caixa). */
@@ -331,6 +332,17 @@ export class ListsService {
       list_name: list.name,
       source,
     });
+    if ((status === 'active' || status === 'unsubscribed') && previous?.status !== status) {
+      await emitSubscriptionEvents(
+        tx,
+        list.workspaceId,
+        status === 'active' ? 'contact.subscribed' : 'contact.unsubscribed',
+        list,
+        [contact.id],
+        now,
+        source,
+      );
+    }
     if (status === 'active' && previous?.status !== 'active') {
       await this.#deps.signals.listJoined(tx, list.workspaceId, list.id, [contact.id]);
     } else if (previous?.status !== status) {

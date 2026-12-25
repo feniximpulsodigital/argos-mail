@@ -5,6 +5,7 @@
 import { addDays, toCalendarDate } from '@argos/shared/dates';
 import { and, isNotNull, lt, or } from 'drizzle-orm';
 import type { Services } from '../context.ts';
+import type { RetentionResult } from '../retention/service.ts';
 import type { MasterClient } from '../silo/master-client.ts';
 import { loginCodes, sessions, userTokens } from '../db/schema.ts';
 
@@ -12,6 +13,9 @@ export interface DailyResult {
   reportedDays: number;
   auditRemoved: number;
   limitNotices: number;
+  retention: RetentionResult;
+  webhookDeliveriesRemoved: number;
+  abandonedUploads: number;
 }
 
 export async function runDailyMaintenance(services: Services, master: MasterClient | null): Promise<DailyResult> {
@@ -32,6 +36,10 @@ export async function runDailyMaintenance(services: Services, master: MasterClie
 
   const limitNotices = await services.usage.checkSoftLimits();
   const auditRemoved = await services.audit.applyRetention(now);
+  const retention = await services.retention.apply();
+  // Histórico de entregas de webhook concluídas: 30 dias.
+  const webhookDeliveriesRemoved = await services.webhooks.purge(new Date(now.getTime() - 30 * 86_400_000));
+  const abandonedUploads = await services.files.purgeAbandoned();
 
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
   await services.db
@@ -40,5 +48,5 @@ export async function runDailyMaintenance(services: Services, master: MasterClie
   await services.db.delete(loginCodes).where(lt(loginCodes.expiresAt, weekAgo));
   await services.db.delete(userTokens).where(and(lt(userTokens.expiresAt, weekAgo), isNotNull(userTokens.usedAt)));
 
-  return { reportedDays, auditRemoved, limitNotices };
+  return { reportedDays, auditRemoved, limitNotices, retention, webhookDeliveriesRemoved, abandonedUploads };
 }

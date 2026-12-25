@@ -1,4 +1,5 @@
 import { aiMessages } from './messages-ai.ts';
+import { ecosystemMessages } from './messages-ecosystem.ts';
 import { broadcastMessages } from './messages-broadcasts.ts';
 import { intelligenceMessages } from './messages-intelligence.ts';
 import { sendingMessages } from './messages-sending.ts';
@@ -48,6 +49,10 @@ export const messages = {
         messages: 'Mensagens',
         sendingHealth: 'Saúde do envio',
         ai: 'IA',
+        webhooks: 'Webhooks',
+        files: 'Arquivos',
+        retention: 'Retenção de dados',
+        brand: 'Marca e domínio',
       },
       activate: {
         title: 'Ative sua conta',
@@ -475,6 +480,7 @@ export const messages = {
       ...broadcastMessages,
       ...intelligenceMessages,
       ...aiMessages,
+      ...ecosystemMessages,
     },
   },
 } as const;

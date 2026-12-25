@@ -45,6 +45,11 @@ import { TrackingService } from './sending/tracking.ts';
 import { TemplatesService } from './templates/service.ts';
 import { TransactionalService } from './transactional/service.ts';
 import { UsageService } from './usage/service.ts';
+import { RetentionService } from './retention/service.ts';
+import { FilesService } from './files/service.ts';
+import { BrandingService, type ConsoleDomainRegistry } from './silo/branding.ts';
+import type { ObjectStore } from './files/store.ts';
+import { WebhooksService } from './webhooks/service.ts';
 import { WorkspacesService } from './workspaces/service.ts';
 
 export interface ServiceDeps {
@@ -76,6 +81,12 @@ export interface ServiceDeps {
   aiProviders?: ProviderFactory;
   /** URL base de provedor de IA em rede privada (Ollama local): liberação explícita do dono. */
   aiAllowPrivateBaseUrl?: boolean;
+  /** `fetch` da API da Cloudflare (testes). */
+  cloudflareFetch?: typeof fetch;
+  /** Quem liga o domínio próprio do console (o master; nulo = liga direto, dev isolado). */
+  consoleDomainRegistry?: ConsoleDomainRegistry | null;
+  /** Arquivos: bucket (nulo = desligado), prefixo das chaves e CDN opcional. */
+  files?: { store: ObjectStore | null; keyPrefix: string; cdnBaseUrl: string | null };
 }
 
 export function createServices(deps: ServiceDeps) {
@@ -115,6 +126,7 @@ export function createServices(deps: ServiceDeps) {
     mailer,
     usage,
     publicUrl,
+    ...(deps.cloudflareFetch ? { cloudflareFetch: deps.cloudflareFetch } : {}),
   });
   const publicLists = new PublicSubscriptionService({
     db,
@@ -238,6 +250,24 @@ export function createServices(deps: ServiceDeps) {
     events: new EventsService({ db, clock, usage, signals }),
     automations,
     ai,
+    webhooks: new WebhooksService({ db, clock, keys, usage, outbound }),
+    retention: new RetentionService({ db, clock, usage, suppressions, broadcasts }),
+    branding: new BrandingService({
+      db,
+      clock,
+      resolver: deps.dnsResolver ?? systemResolver,
+      registry: deps.consoleDomainRegistry === undefined ? (deps.master ?? null) : deps.consoleDomainRegistry,
+      publicUrl,
+    }),
+    files: new FilesService({
+      db,
+      clock,
+      usage,
+      publicUrl,
+      store: deps.files?.store ?? null,
+      keyPrefix: deps.files?.keyPrefix ?? 'dev',
+      cdnBaseUrl: deps.files?.cdnBaseUrl ?? null,
+    }),
   };
   ai.attach(services);
   return services;

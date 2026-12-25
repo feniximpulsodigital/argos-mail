@@ -28,6 +28,7 @@ import { inspectCsv, parseCsv, suggestMapping } from './csv.ts';
 import { coerceFieldValue, type FieldsService } from './fields.ts';
 import type { Signals } from '../automations/signals.ts';
 import type { Suppressions } from './suppression.ts';
+import { emitContactEvents, emitSubscriptionEvents } from '../webhooks/outbox.ts';
 
 export const MAX_IMPORT_BYTES = 30 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 500_000;
@@ -454,6 +455,23 @@ export class ImportsService {
             .returning({ id: contacts.id, email: contacts.email, inserted: sql<boolean>`true` });
       const created = written.filter((w) => w.inserted);
       await this.#deps.signals.contactsChanged(tx, workspaceId);
+      const webhookExtra = { source: 'import', import_id: job.id };
+      await emitContactEvents(
+        tx,
+        workspaceId,
+        'contact.created',
+        created.map((c) => c.id),
+        now,
+        webhookExtra,
+      );
+      await emitContactEvents(
+        tx,
+        workspaceId,
+        'contact.updated',
+        written.filter((w) => !w.inserted).map((w) => w.id),
+        now,
+        webhookExtra,
+      );
       report.created += created.length;
       report.updated += written.length - created.length;
       if (created.length > 0) {
@@ -522,6 +540,15 @@ export class ImportsService {
           });
         const active = inserted.filter((s) => s.status === 'active');
         for (const list of listRows) {
+          await emitSubscriptionEvents(
+            tx,
+            workspaceId,
+            'contact.subscribed',
+            list,
+            active.filter((s) => s.listId === list.id).map((s) => s.contactId),
+            now,
+            `import:${job.id}`,
+          );
           await this.#deps.signals.listJoined(
             tx,
             workspaceId,

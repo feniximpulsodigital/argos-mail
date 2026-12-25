@@ -8,6 +8,7 @@ import type { Services } from './context.ts';
 import { registerSessionHook } from './http/actor.ts';
 import { registerPublicPages } from './public-pages/routes.ts';
 import { registerSendingPublicRoutes } from './sending/routes.ts';
+import { registerFilesPublic } from './files/routes.ts';
 import { registerAccountGate } from './silo/account-gate.ts';
 import { registerV1Routes } from './v1/routes.ts';
 
@@ -62,6 +63,7 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
       '/public/',
       '/p/',
       '/t/',
+      '/f/',
       '/webhooks/',
       '/.well-known/',
       '/oauth/authorize',
@@ -85,6 +87,7 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
     registerV1Routes(app, services, limits.v1);
     registerPublicPages(app, services, { actions: limits.publicActions, pages: limits.publicPages });
     registerSendingPublicRoutes(app, services);
+    registerFilesPublic(app, services);
     registerAiRoutes(app, services, {
       version: options.version,
       mcpPerMinute: limits.mcp,

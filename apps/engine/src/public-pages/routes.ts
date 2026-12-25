@@ -61,8 +61,10 @@ export function registerPublicPages(
   const pageRateLimit = { config: { rateLimit: { max: limits.pages, timeWindow: '1 minute' } } };
   const { publicLists } = services;
   const badge = async () => (await services.usage.settings())?.features.powered_by_badge ?? true;
-  const render = async (title: string, content: string) =>
-    page({ title, content, account: await services.lists.accountName(), badge: await badge() });
+  const render = async (title: string, content: string) => {
+    const frame = await services.branding.publicFrame();
+    return page({ title, content, account: frame.account, brand: frame.brand, badge: await badge() });
+  };
 
   app.addContentTypeParser(
     'application/x-www-form-urlencoded',

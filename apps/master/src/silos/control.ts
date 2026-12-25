@@ -64,6 +64,31 @@ export class SiloControl {
   }
 
   /**
+   * Domínio próprio do console pedido pelo silo: confere o recurso do plano e se o domínio já é de
+   * outro cliente, liga no orquestrador e grava no tenant.
+   */
+  async setConsoleDomain(tenantId: string, domain: string | null): Promise<void> {
+    const { db } = this.#deps;
+    const silo = await this.#silo(tenantId);
+    const tenant = await db.query.tenants.findFirst({ where: eq(tenants.id, tenantId) });
+    if (!silo || !tenant) throw problems.notFound('Silo não encontrado.');
+    if (domain !== null) {
+      const plan = tenant.planId ? await db.query.plans.findFirst({ where: eq(plans.id, tenant.planId) }) : null;
+      if (!plan?.features.custom_console_domain) {
+        throw problems.forbidden('custom_console_domain', 'O plano não inclui domínio próprio no console.');
+      }
+      const owner = await db.query.tenants.findFirst({ where: eq(tenants.customDomain, domain) });
+      if (owner && owner.id !== tenantId) throw problems.conflict('Este domínio já está em uso por outra conta.');
+    }
+    const server = await this.#deps.servers.get(silo.serverId);
+    await this.#deps.servers.orchestratorFor(server).setCustomDomain(silo.projectName, domain);
+    await db
+      .update(tenants)
+      .set({ customDomain: domain, updatedAt: this.#deps.clock.now() })
+      .where(eq(tenants.id, tenantId));
+  }
+
+  /**
    * Leva o engine ao estado que o tenant pede (bloqueado ou liberado). Sem silo, nada a fazer.
    * Devolve `true` se o engine já está no estado certo depois da chamada.
    */

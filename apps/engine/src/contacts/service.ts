@@ -16,6 +16,7 @@ import { consentRecords, contactEvents, contacts, lists, subscriptions, type Con
 import type { UsageService } from '../usage/service.ts';
 import { validateCustom, type FieldsService } from './fields.ts';
 import type { Suppressions } from './suppression.ts';
+import { emitContactEvents } from '../webhooks/outbox.ts';
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -285,6 +286,7 @@ export class ContactsService {
       if (!created) throw problems.conflict('Já existe um contato com este email no workspace.');
       await this.#applyTracking(tx, actor, created, input, 'api');
       await addContactEvent(tx, workspaceId, created.id, 'contact.created', { by: actor.kind });
+      await emitContactEvents(tx, workspaceId, 'contact.created', [created.id], now);
       await this.#deps.signals.contactsChanged(tx, workspaceId);
       await recordAudit(tx, actor, { action: 'contacts.create', targetType: 'contact', targetId: created.id });
       return created;
@@ -358,6 +360,9 @@ export class ContactsService {
       if (!updated) throw problems.notFound('Contato não encontrado.');
       await this.#applyTracking(tx, actor, updated, input, 'api');
       await addContactEvent(tx, workspaceId, id, 'contact.updated', { fields: Object.keys(input) });
+      await emitContactEvents(tx, workspaceId, 'contact.updated', [id], updated.updatedAt, {
+        fields: Object.keys(input),
+      });
       await this.#deps.signals.fieldsChanged(tx, workspaceId, id, changedFields(current, updated));
       await recordAudit(tx, actor, {
         action: 'contacts.update',
@@ -511,6 +516,7 @@ export class ContactsService {
           );
         }
       }
+      await emitContactEvents(tx, workspaceId, 'contact.deleted', [id], this.#deps.clock.now());
       await tx.delete(contacts).where(eq(contacts.id, id));
       await this.#deps.signals.contactsChanged(tx, workspaceId);
       // O audit log não guarda o email apagado: só o identificador.

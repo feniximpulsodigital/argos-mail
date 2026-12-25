@@ -17,6 +17,7 @@ import {
 } from './mail/system-mail.ts';
 import { RetryableSendFailure } from './sending/dispatcher.ts';
 import { LocalDomainRegistry } from './sending/domains.ts';
+import { S3ObjectStore } from './files/store.ts';
 import { buildPublicApp } from './public-app.ts';
 import { startHeartbeat } from './silo/heartbeat.ts';
 import { MasterClient, type MasterLink } from './silo/master-client.ts';
@@ -92,6 +93,21 @@ const services = createServices({
   snsVerifier: config.SNS_TOPIC_ARNS.length > 0 ? new SnsVerifier({ topicArns: config.SNS_TOPIC_ARNS }) : null,
   outbound: { allowPrivateNetworks: config.OUTBOUND_ALLOW_PRIVATE_NETWORKS },
   aiAllowPrivateBaseUrl: config.AI_ALLOW_PRIVATE_BASE_URL,
+  files: {
+    store:
+      config.S3_BUCKET && config.S3_ACCESS_KEY_ID && config.S3_SECRET_ACCESS_KEY
+        ? new S3ObjectStore({
+            bucket: config.S3_BUCKET,
+            region: config.S3_REGION,
+            endpoint: config.S3_ENDPOINT,
+            forcePathStyle: config.S3_FORCE_PATH_STYLE,
+            accessKeyId: config.S3_ACCESS_KEY_ID,
+            secretAccessKey: config.S3_SECRET_ACCESS_KEY,
+          })
+        : null,
+    keyPrefix: config.TENANT_ID ?? 'dev',
+    cdnBaseUrl: config.FILES_CDN_URL ?? null,
+  },
 });
 
 const runsHttp = config.ENGINE_ROLE !== 'worker';
@@ -142,6 +158,8 @@ if (runsWorkers) {
   await queue.work(QUEUES.domainCheck, async () => {
     const result = await services.domains.checkPending();
     if (result.checked > 0) log.info(result, 'verificação de domínios');
+    const consoleDomain = await services.branding.checkConsoleDomain();
+    if (consoleDomain === 'active' || consoleDomain === 'failed') log.info({ consoleDomain }, 'domínio do console');
   });
   await queue.schedule(QUEUES.domainCheck, '*/5 * * * *');
 
@@ -197,6 +215,26 @@ if (runsWorkers) {
       });
   }, 5000);
   journeyTimer.unref();
+
+  // Webhooks de saída: o job de minuto em minuto é a rede de segurança; o laço curto entrega rápido.
+  await queue.work(QUEUES.webhookDeliver, async () => {
+    await services.webhooks.deliverDue();
+  });
+  await queue.schedule(QUEUES.webhookDeliver, '* * * * *');
+  let webhooksRunning = false;
+  const webhookTimer = setInterval(() => {
+    if (webhooksRunning) return;
+    webhooksRunning = true;
+    services.webhooks
+      .deliverDue({ budgetMs: 4000 })
+      .catch((error: unknown) => {
+        log.warn({ err: error }, 'falha ao entregar webhooks');
+      })
+      .finally(() => {
+        webhooksRunning = false;
+      });
+  }, 3000);
+  webhookTimer.unref();
 }
 
 if (publicApp) await publicApp.listen({ host: config.HOST, port: config.PORT });

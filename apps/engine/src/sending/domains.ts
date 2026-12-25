@@ -3,6 +3,7 @@
  * master (registro global: um domínio é de um só cliente), lê o DNS atual, mostra os registros e
  * verifica sozinho até ficar verde, avisando por email.
  */
+import { CloudflareDns, CloudflareError, type CloudflareRecordResult } from './cloudflare.ts';
 import type { Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
 import {
@@ -128,7 +129,11 @@ export interface DomainsDeps {
   mailer: SystemMailer;
   usage: UsageService;
   publicUrl: string;
+  /** `fetch` da API da Cloudflare (testes). */
+  cloudflareFetch?: typeof fetch;
 }
+
+export const cloudflareSetupSchema = z.object({ api_token: z.string().trim().min(20).max(200) });
 
 export class DomainsService {
   readonly #deps: DomainsDeps;
@@ -307,6 +312,38 @@ export class DomainsService {
       details: { email: input.email },
       workspaceId: null,
     });
+  }
+
+  /**
+   * "Configurar automaticamente" com um token da Cloudflare: cria os registros que faltam e devolve o
+   * resultado de cada um. O token só vive nesta chamada (não é gravado nem vai para o log).
+   */
+  async configureCloudflare(actor: Actor, id: string, input: z.infer<typeof cloudflareSetupSchema>) {
+    await requirePermission(this.#deps.db, actor, 'settings.write', {
+      action: 'sending_domains.cloudflare_setup',
+      targetType: 'sending_domain',
+      targetId: id,
+      workspaceId: null,
+    });
+    const domain = serializeDomain(await this.find(id));
+    const client = new CloudflareDns(input.api_token, this.#deps.cloudflareFetch ?? fetch);
+    let results: CloudflareRecordResult[];
+    try {
+      results = await client.apply(domain.domain, domain.records);
+    } catch (error) {
+      if (error instanceof CloudflareError) {
+        throw error.kind === 'api' ? problems.serviceUnavailable(error.message) : problems.unprocessable(error.message);
+      }
+      throw error;
+    }
+    await recordAudit(this.#deps.db, actor, {
+      action: 'sending_domains.cloudflare_setup',
+      targetType: 'sending_domain',
+      targetId: id,
+      details: { results: results.map((r) => `${r.type} ${r.name}: ${r.outcome}`) },
+      workspaceId: null,
+    });
+    return { results, domain };
   }
 
   async remove(actor: Actor, id: string): Promise<void> {

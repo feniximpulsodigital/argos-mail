@@ -9,6 +9,9 @@ import { z } from 'zod';
 import { apiKeyInputSchema } from '../api-keys/service.ts';
 import { registerIntelligenceV1 } from '../automations/routes.ts';
 import { registerBroadcastsV1 } from '../broadcasts/routes.ts';
+import { registerWebhooksV1 } from '../webhooks/routes.ts';
+import { registerFilesV1 } from '../files/routes.ts';
+import { retentionInputSchema } from '../retention/service.ts';
 import { fieldInputSchema } from '../contacts/fields.ts';
 import { importMappingSchema, MAX_IMPORT_BYTES } from '../contacts/imports.ts';
 import {
@@ -21,7 +24,7 @@ import type { Services } from '../context.ts';
 import { v1Actor } from '../http/actor.ts';
 import { listInputSchema, listUpdateSchema, membersQuerySchema, subscribeSchema } from '../lists/service.ts';
 import { messageQuerySchema } from '../messages/service.ts';
-import { dnsInstructionsSchema, domainInputSchema } from '../sending/domains.ts';
+import { cloudflareSetupSchema, dnsInstructionsSchema, domainInputSchema } from '../sending/domains.ts';
 import { senderInputSchema, senderUpdateSchema } from '../sending/senders.ts';
 import { previewSchema, templateInputSchema, templateQuerySchema, templateUpdateSchema } from '../templates/service.ts';
 import {
@@ -71,8 +74,15 @@ export function registerV1Routes(app: FastifyInstance, services: Services, perMi
   registerSendingV1(app, services, actor);
   registerBroadcastsV1(app, services, actor);
   registerIntelligenceV1(app, services, actor);
+  registerWebhooksV1(app, services, actor);
+  registerFilesV1(app, services, actor);
 
   // --- Workspace atual -----------------------------------------------------------------------
+
+  app.get('/v1/workspace/retention', async (request) => services.retention.get(await actor(request)));
+  app.put('/v1/workspace/retention', async (request) =>
+    services.retention.update(await actor(request), retentionInputSchema.parse(request.body)),
+  );
 
   app.get('/v1/workspace', async (request) => {
     const a = await actor(request);
@@ -252,6 +262,14 @@ function registerSendingV1(
     );
     return reply.status(202).send({ ok: true });
   });
+  /** "Configurar automaticamente": cria os registros na Cloudflare com o token do cliente (não é gravado). */
+  app.post('/v1/sending-domains/:id/cloudflare-setups', async (request) =>
+    domains.configureCloudflare(
+      await actor(request),
+      idParams.parse(request.params).id,
+      cloudflareSetupSchema.parse(request.body),
+    ),
+  );
   app.delete('/v1/sending-domains/:id', async (request, reply) => {
     await domains.remove(await actor(request), idParams.parse(request.params).id);
     return reply.status(204).send();

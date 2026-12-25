@@ -4,6 +4,7 @@
  * silo pelo owner (workspaces, membros, 2FA obrigatório, audit log da conta).
  * Recursos de um workspace (contatos, listas, chaves...) ficam na API `/v1`, que o console também usa.
  */
+import { brandInputSchema, consoleDomainInputSchema } from '../silo/branding.ts';
 import { Readable } from 'node:stream';
 import { problems } from '@argos/server-kit';
 import type { FastifyInstance, FastifyReply } from 'fastify';
@@ -201,6 +202,36 @@ export function registerConsoleRoutes(
     } catch {
       throw problems.serviceUnavailable('Não foi possível consultar a cobrança agora. Tente de novo em instantes.');
     }
+  });
+
+  // --- Marca própria e domínio do console (owner) -----------------------------------------------
+
+  /** Marca em vigor: pública (a tela de login já sai com o nome, o logo e as cores do cliente). */
+  app.get('/console-api/brand', async () => services.branding.brand());
+  app.get('/console-api/brand-settings', async (request) =>
+    services.branding.brandSettings(await consoleActor(services, request)),
+  );
+  app.put('/console-api/brand-settings', async (request) =>
+    services.branding.updateBrand(await consoleActor(services, request), brandInputSchema.parse(request.body)),
+  );
+  app.get('/console-api/console-domain', async (request) =>
+    services.branding.consoleDomain(await consoleActor(services, request)),
+  );
+  app.put('/console-api/console-domain', async (request) =>
+    services.branding.setConsoleDomain(
+      await consoleActor(services, request),
+      consoleDomainInputSchema.parse(request.body),
+    ),
+  );
+  /** Conferir agora (sem esperar a verificação automática). */
+  app.post('/console-api/console-domain/checks', async (request) => {
+    const actor = await consoleActor(services, request);
+    await services.branding.checkConsoleDomain();
+    return services.branding.consoleDomain(actor);
+  });
+  app.delete('/console-api/console-domain', async (request, reply) => {
+    await services.branding.removeConsoleDomain(await consoleActor(services, request));
+    return reply.status(204).send();
   });
 
   // --- Administração (owner) -------------------------------------------------------------------

@@ -21,12 +21,28 @@ label{display:block;margin:.5rem 0}input[type=email],input[type=text]{display:bl
 .notice{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:.5rem .75rem;border-radius:8px}
 footer{text-align:center;color:#94a3b8;font-size:.8rem;margin-top:1.5rem}footer p{margin:.25rem 0}`;
 
-export function page(input: { title: string; content: string; account: string; badge: boolean }): string {
+/** Marca própria nas páginas públicas: logo (https) e cor dos botões e links (#rrggbb, já validados). */
+export interface PageBrand {
+  logoUrl: string | null;
+  color: string | null;
+}
+
+export function page(input: {
+  title: string;
+  content: string;
+  account: string;
+  badge: boolean;
+  brand?: PageBrand;
+}): string {
+  const color = input.brand?.color && /^#[0-9a-f]{6}$/i.test(input.brand.color) ? input.brand.color : null;
+  const logo = input.brand?.logoUrl?.startsWith('https://')
+    ? `<p><img src="${escapeHtml(input.brand.logoUrl)}" alt="${escapeHtml(input.account)}" style="max-height:48px;max-width:200px"></p>`
+    : '';
   return `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${escapeHtml(input.title)} · ${escapeHtml(input.account)}</title>
-<style>${STYLE}</style></head>
-<body><main><p><small>${escapeHtml(input.account)}</small></p><h1>${escapeHtml(input.title)}</h1>
+<style>${STYLE}${color ? `button{background:${color}}a{color:${color}}` : ''}</style></head>
+<body><main>${logo}<p><small>${escapeHtml(input.account)}</small></p><h1>${escapeHtml(input.title)}</h1>
 ${input.content}
 <footer>${input.badge ? '<p>Enviado com Argos Mail</p>' : ''}</footer></main></body></html>`;
 }

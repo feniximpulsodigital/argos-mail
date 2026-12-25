@@ -112,6 +112,11 @@ export class DockerLocalOrchestrator implements Orchestrator {
     return Promise.resolve({ publicUrl: `${this.#scheme}://${spec.publicHost}` });
   }
 
+  /** Em dev os rótulos do Traefik são fixos na criação do container: só registra (sem efeito). */
+  setCustomDomain(_projectName: string, _host: string | null): Promise<void> {
+    return Promise.resolve();
+  }
+
   async internalUrl(spec: SiloSpec): Promise<string> {
     const info = await this.#inspect(`${spec.projectName}-engine`);
     const port = info?.NetworkSettings.Ports[INTERNAL_PORT_KEY]?.[0]?.HostPort;

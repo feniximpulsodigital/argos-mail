@@ -10,7 +10,7 @@ import { prepareTemplate, SendError, TemplateError, type PreparedTemplate } from
 import { isValidTimeZone, startOfCalendarDay, zonedTimeToInstant, type Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
 import { HttpProblem, problems } from '@argos/server-kit';
-import { and, asc, count, desc, eq, inArray, isNotNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { assertCan, recordAudit, requirePermission, workspaceOf } from '../access/audit.ts';
 import type { Actor } from '../access/permissions.ts';
@@ -28,6 +28,7 @@ import {
   siloSettings,
   subscriptions,
   workspaces,
+  type BroadcastReportSnapshot,
   type BroadcastStatus,
   type RecipientStatus,
 } from '../db/schema.ts';
@@ -750,7 +751,10 @@ export class BroadcastsService {
     assertCan(actor, 'broadcasts.read');
     const row = await this.#find(workspaceId, id);
     const variants = await this.#variants(id);
-    const stats = await this.#variantStats(id);
+    const snapshot = row.reportSnapshot;
+    const stats = snapshot
+      ? new Map(snapshot.variants.map((r) => [r.variantId ?? '', r]))
+      : await this.#variantStats(id);
     const queueRows = await this.#deps.db
       .select({ status: broadcastRecipients.status, n: count() })
       .from(broadcastRecipients)
@@ -762,17 +766,7 @@ export class BroadcastsService {
     for (const s of stats.values()) {
       for (const key of Object.keys(zero) as (keyof typeof zero)[]) totals[key] += s[key];
     }
-    const links = await this.#deps.db
-      .select({
-        url: sql<string>`${messageEvents.data}->>'url'`,
-        clicks: count(),
-        unique: sql<number>`count(distinct ${messageEvents.messageId})::int`,
-      })
-      .from(messageEvents)
-      .innerJoin(messages, eq(messages.id, messageEvents.messageId))
-      .where(and(eq(messages.broadcastId, id), eq(messageEvents.kind, 'click')))
-      .groupBy(sql`${messageEvents.data}->>'url'`)
-      .orderBy(desc(count()));
+    const links = snapshot?.links ?? (await this.#links(id));
     return {
       broadcast: serializeBroadcast(row, variants),
       recipients: row.recipientsCount ?? 0,
@@ -785,7 +779,39 @@ export class BroadcastsService {
       funnel: totals,
       variants: variants.map((v) => ({ id: v.id, label: v.label, ...zero, ...stats.get(v.id) })),
       links: links.map((l) => ({ url: l.url, clicks: l.clicks, unique_clicks: l.unique })),
+      ...(snapshot ? { frozen_at: snapshot.frozen_at } : {}),
     };
+  }
+
+  /**
+   * Congela o relatório (funil por variante e links) antes de a retenção apagar as mensagens. Só a
+   * primeira vez vale: depois disso o relatório vem do que foi congelado.
+   */
+  async freezeReport(broadcastId: string): Promise<void> {
+    const stats = await this.#variantStats(broadcastId);
+    const snapshot: BroadcastReportSnapshot = {
+      variants: [...stats.values()],
+      links: await this.#links(broadcastId),
+      frozen_at: this.#deps.clock.now().toISOString(),
+    };
+    await this.#deps.db
+      .update(broadcasts)
+      .set({ reportSnapshot: snapshot })
+      .where(and(eq(broadcasts.id, broadcastId), isNull(broadcasts.reportSnapshot)));
+  }
+
+  async #links(id: string) {
+    return this.#deps.db
+      .select({
+        url: sql<string>`${messageEvents.data}->>'url'`,
+        clicks: count(),
+        unique: sql<number>`count(distinct ${messageEvents.messageId})::int`,
+      })
+      .from(messageEvents)
+      .innerJoin(messages, eq(messages.id, messageEvents.messageId))
+      .where(and(eq(messages.broadcastId, id), eq(messageEvents.kind, 'click')))
+      .groupBy(sql`${messageEvents.data}->>'url'`)
+      .orderBy(desc(count()));
   }
 
   /** Quem chegou a cada etapa (paginado). */

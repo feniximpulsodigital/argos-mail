@@ -307,6 +307,10 @@ export const domainNameSchema = z
 export const sendingDomainBodySchema = z.object({ tenant_id: z.uuid(), domain: domainNameSchema });
 export type SendingDomainBody = z.infer<typeof sendingDomainBodySchema>;
 
+/** Domínio próprio do console (recurso `custom_console_domain`); nulo = remover. */
+export const consoleDomainBodySchema = z.object({ tenant_id: z.uuid(), domain: domainNameSchema.nullable() });
+export type ConsoleDomainBody = z.infer<typeof consoleDomainBodySchema>;
+
 export const dnsRecordSchema = z.object({
   /** O que o registro faz, para o assistente explicar em linguagem simples. */
   purpose: z.enum(['dkim', 'mail_from_mx', 'mail_from_spf', 'dmarc']),
@@ -390,6 +394,13 @@ export const masterInternalRoutes = {
     method: 'POST',
     path: '/internal/sending-domain-removals',
     body: sendingDomainBodySchema,
+    response: emptyResponse,
+  },
+  /** Liga (ou desliga, com `domain: null`) o domínio próprio do console no orquestrador. */
+  consoleDomain: {
+    method: 'PUT',
+    path: '/internal/console-domain',
+    body: consoleDomainBodySchema,
     response: emptyResponse,
   },
 } as const;

@@ -2,6 +2,7 @@
  * Telas sem sessão ativa: entrar (senha ou código por email), 2FA (configurar ou verificar),
  * ativação da conta pelo link do convite e entrada do suporte da plataforma.
  */
+import { BrandLogo } from '../brand.tsx';
 import { Alert, Button, Card, TextField } from '@argos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -15,6 +16,9 @@ export function AuthShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-6">
+      <div className="flex justify-center">
+        <BrandLogo className="h-12 w-auto" />
+      </div>
       <p className="text-center text-2xl font-semibold text-brand-700">{t('app.name')}</p>
       {children}
     </main>

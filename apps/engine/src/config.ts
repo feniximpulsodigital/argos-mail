@@ -82,6 +82,18 @@ const envSchema = z.object({
    * liberação explícita do dono da plataforma. Desligado, a URL passa pela proteção SSRF.
    */
   AI_ALLOW_PRIVATE_BASE_URL: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).default(false),
+  /**
+   * Arquivos (seção 5.13): bucket S3-compatível. Sem `S3_BUCKET`, o gerenciador de arquivos fica
+   * desligado. Num bucket compartilhado, as chaves ganham o prefixo do tenant.
+   */
+  S3_BUCKET: z.string().min(1).optional(),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_ENDPOINT: z.url().optional(),
+  S3_FORCE_PATH_STYLE: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).default(false),
+  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  /** CDN opcional na frente do bucket (o link público aponta para ela). */
+  FILES_CDN_URL: z.url().optional(),
 });
 
 export type EngineConfig = z.infer<typeof envSchema> & { COOKIE_SECURE: boolean };

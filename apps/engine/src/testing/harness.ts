@@ -2,6 +2,7 @@
  * Ambiente de integração do engine: PostgreSQL 18 real (Testcontainers), services reais, emails em
  * memória e fila que executa na hora. Ajudantes para assinar chamadas internas e entrar no console.
  */
+import type { ConsoleDomainRegistry } from '../silo/branding.ts';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { MemorySendingAdapter, snsStringToSign, SnsVerifier, type SnsMessage } from '@argos/email';
 import {
@@ -27,6 +28,7 @@ import { MemorySystemMailer } from '../mail/system-mail.ts';
 import { buildPublicApp } from '../public-app.ts';
 import type { DnsResolver } from '../sending/dns.ts';
 import { LocalDomainRegistry } from '../sending/domains.ts';
+import { MemoryObjectStore, type ObjectStore } from '../files/store.ts';
 
 export const SNS_TOPIC = 'arn:aws:sns:sa-east-1:123456789012:argos-cliente';
 const SNS_CERT_URL = 'https://sns.sa-east-1.amazonaws.com/SimpleNotificationService-teste.pem';
@@ -105,6 +107,8 @@ export interface EngineHarness {
   services: Services;
   mailer: MemorySystemMailer;
   queue: InlineQueue;
+  /** Bucket dos arquivos (em memória, salvo se o teste passou outro). */
+  objectStore: ObjectStore;
   /** Envios dos clientes (o "provedor" em memória). */
   adapter: MemorySendingAdapter;
   registry: LocalDomainRegistry;
@@ -142,7 +146,13 @@ export function cookieFrom(response: LightMyRequestResponse): string {
 }
 
 export async function startEngineHarness(
-  options: { now?: string; aiProviders?: ProviderFactory } = {},
+  options: {
+    now?: string;
+    aiProviders?: ProviderFactory;
+    objectStore?: ObjectStore;
+    cloudflareFetch?: typeof fetch;
+    consoleDomainRegistry?: ConsoleDomainRegistry | null;
+  } = {},
 ): Promise<EngineHarness> {
   const container = await new PostgreSqlContainer('postgres:18-alpine').start();
   const pool = createPool(container.getConnectionUri(), 10, 'argos-engine-test');
@@ -151,6 +161,7 @@ export async function startEngineHarness(
   const clock = fixedClock(options.now ?? '2026-12-20T12:00:00Z');
   const mailer = new MemorySystemMailer();
   const queue = new InlineQueue();
+  const objectStore = options.objectStore ?? new MemoryObjectStore();
   const adapter = new MemorySendingAdapter();
   const registry = new LocalDomainRegistry();
   const resolver = new FakeResolver();
@@ -177,6 +188,9 @@ export async function startEngineHarness(
     // Os webhooks das automações vão para um servidor local do teste.
     outbound: { allowPrivateNetworks: true },
     ...(options.aiProviders ? { aiProviders: options.aiProviders } : {}),
+    files: { store: objectStore, keyPrefix: TENANT_ID, cdnBaseUrl: null },
+    ...(options.cloudflareFetch ? { cloudflareFetch: options.cloudflareFetch } : {}),
+    consoleDomainRegistry: options.consoleDomainRegistry ?? null,
   });
   queue.on(QUEUES.contactImport, (data) => services.imports.process((data as { import_id: string }).import_id));
   const dispatch = async (data: object) => {
@@ -267,6 +281,7 @@ export async function startEngineHarness(
     services,
     mailer,
     queue,
+    objectStore,
     adapter,
     registry,
     resolver,

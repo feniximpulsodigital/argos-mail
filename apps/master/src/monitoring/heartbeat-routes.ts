@@ -9,6 +9,7 @@ import {
   type BillingSummary,
   heartbeatBodySchema,
   masterInternalRoutes,
+  consoleDomainBodySchema,
   sendingDomainBodySchema,
   systemEmailBodySchema,
   usageReportBodySchema,
@@ -26,6 +27,7 @@ import type { AlertsService } from './alerts.ts';
 import type { SendingService } from '../sending/service.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import type { AiControlService } from '../ai/service.ts';
+import type { SiloControl } from '../silos/control.ts';
 
 const OPEN_PAYMENT = new Set(['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS']);
 
@@ -51,6 +53,8 @@ export interface HeartbeatDeps {
   ai?: Pick<AiControlService, 'checkSpike'>;
   /** Emails de sistema por silo a cada 10 minutos (padrão 200). */
   systemEmailsPer10Minutes?: number;
+  /** Domínio próprio do console pedido pelo silo. */
+  silos?: Pick<SiloControl, 'setConsoleDomain'>;
 }
 
 /** Janela deslizante simples em memória: protege a reputação da identidade da plataforma. */
@@ -210,6 +214,15 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Heartbe
         const silo = await verifiedSilo(request, 'remoção de domínio');
         const { domain } = sendingDomainBodySchema.parse(request.body);
         await sending.removeDomain(silo.tenantId, domain);
+        return { ok: true as const };
+      });
+    }
+    const control = deps.silos;
+    if (control) {
+      scope.put(masterInternalRoutes.consoleDomain.path, async (request) => {
+        const silo = await verifiedSilo(request, 'domínio do console');
+        const { domain } = consoleDomainBodySchema.parse(request.body);
+        await control.setConsoleDomain(silo.tenantId, domain);
         return { ok: true as const };
       });
     }

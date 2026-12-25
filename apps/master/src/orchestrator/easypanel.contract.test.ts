@@ -71,6 +71,8 @@ const SPEC: SiloSpec = {
 let captured: Captured[];
 /** Recursos que o "Easypanel" de mentira já tem (inspect → 200); o resto responde 404. */
 let existing: Set<string>;
+/** Domínios que o `listDomains` devolve. */
+let domainsList: unknown[] = [];
 
 function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -87,7 +89,7 @@ function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<R
   if (operation.startsWith('inspect')) {
     return Promise.resolve(new Response('{}', { status: existing.has(operation) ? 200 : 404 }));
   }
-  if (operation === 'listDomains') return Promise.resolve(Response.json([]));
+  if (operation === 'listDomains') return Promise.resolve(Response.json(domainsList));
   if (operation === 'getLegacyMonitorSystemStats') {
     return Promise.resolve(
       Response.json({
@@ -113,9 +115,32 @@ function orchestrator(options: { backup?: boolean } = {}) {
 beforeEach(() => {
   captured = [];
   existing = new Set();
+  domainsList = [];
 });
 
 describe('EasypanelOrchestrator × openapi.json', () => {
+  it('domínio próprio do console: cria, troca (apaga e cria) e remove com requisições válidas', async () => {
+    const easypanel = orchestrator();
+    await easypanel.setCustomDomain('t-acme', 'mail.acme.com.br');
+    expect(captured.map((r) => r.operation)).toEqual(['listDomains', 'createDomain']);
+    expect(captured[1]?.body).toMatchObject({ id: 't-acme-console', host: 'mail.acme.com.br', https: true });
+
+    captured = [];
+    domainsList = [{ id: 't-acme-console', host: 'mail.acme.com.br' }];
+    await easypanel.setCustomDomain('t-acme', 'mail.acme.com.br');
+    expect(captured.map((r) => r.operation)).toEqual(['listDomains']);
+
+    captured = [];
+    await easypanel.setCustomDomain('t-acme', 'painel.acme.com.br');
+    expect(captured.map((r) => r.operation)).toEqual(['listDomains', 'deleteDomain', 'createDomain']);
+
+    captured = [];
+    await easypanel.setCustomDomain('t-acme', null);
+    expect(captured.map((r) => r.operation)).toEqual(['listDomains', 'deleteDomain']);
+    expect(captured[1]?.body).toEqual({ id: 't-acme-console' });
+    for (const request of captured) assertMatchesSpec(request);
+  });
+
   it('provisiona um silo do zero com requisições válidas', async () => {
     const easypanel = orchestrator({ backup: true });
     await easypanel.ensureProject(SPEC);

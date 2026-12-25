@@ -29,6 +29,7 @@
 | Limites de CPU/memória                  | `POST /updateAppResources`                                                                                                  | `projectName`, `serviceName`, `resources.{cpuLimit,cpuReservation,memoryLimit,memoryReservation}`                                                                           |
 | Implantar / iniciar / parar / reiniciar | `POST /deployAppService`, `/startAppService`, `/stopAppService`, `/restartAppService`                                       | `projectName`, `serviceName`                                                                                                                                                |
 | Domínio                                 | `POST /createDomain`                                                                                                        | `id`, `host`, `https`, `path`, `wildcard`, `middlewares`, `certificateResolver`, `destinationType: "service"`, `serviceDestination.{projectName,serviceName,port,protocol}` |
+| Domínio próprio do console (Fase 9)     | `GET /listDomains`, `POST /deleteDomain`, `POST /createDomain`                                                              | `listDomains`: `projectName`, `serviceName`; `deleteDomain`: `id`; o domínio do cliente usa o id `<projeto>-console`                                                        |
 | Backup do banco                         | `POST /createDatabaseBackup`                                                                                                | `projectName`, `serviceName`, `databaseName`, `enabled`, `schedule`, `storageProviderId`, `storageProviderPath` (+ `retention`)                                             |
 | Status dos backups                      | `GET /listDatabaseBackups`                                                                                                  | `projectName`, `serviceName`                                                                                                                                                |
 | Destino S3 dos backups                  | `POST /createS3Provider`, `GET /listStorageProviders`                                                                       | (configurado uma vez por servidor)                                                                                                                                          |
@@ -45,4 +46,8 @@
 4. **Rede entre projetos:** cada projeto tem rede Docker isolada ("Creates an empty project and its isolated Docker
    network"). Confirmar como o master (projeto `argos-platform`) alcança a porta interna (3001) do engine de cada
    silo sem expô-la publicamente.
-5. **Postgres padrão** da operação é `postgres:17`; o adaptador envia `postgres:18-alpine` explicitamente (ADR-0007).
+5. **Certificado do domínio próprio do console:** o adaptador cria o domínio com `https: true` e
+   `certificateResolver` vazio por padrão (opção `customDomainCertificateResolver` para trocar). Confirmar num
+   Easypanel real que o Let's Encrypt emite o certificado para um host de cliente e que `deleteDomain` remove o
+   roteamento sem reiniciar o serviço.
+6. **Postgres padrão** da operação é `postgres:17`; o adaptador envia `postgres:18-alpine` explicitamente (ADR-0007).

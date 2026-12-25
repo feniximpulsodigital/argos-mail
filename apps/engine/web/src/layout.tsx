@@ -1,4 +1,5 @@
 import { Alert, Button, Card } from '@argos/ui';
+import { BrandLogo } from './brand.tsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
@@ -44,7 +45,11 @@ type NavPath =
   | '/sending-health'
   | '/segments'
   | '/automations'
-  | '/ai';
+  | '/ai'
+  | '/webhooks'
+  | '/files'
+  | '/retention'
+  | '/brand';
 
 interface NavItem {
   to: NavPath;
@@ -76,12 +81,15 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: '/sending-health', key: 'nav.sendingHealth', permission: 'analytics.read' },
       { to: '/domains', key: 'nav.domains', permission: 'settings.read' },
       { to: '/senders', key: 'nav.senders', permission: 'settings.read' },
+      { to: '/files', key: 'nav.files', permission: 'templates.read' },
     ],
   },
   {
     group: 'nav.groupWorkspace',
     items: [
       { to: '/ai', key: 'nav.ai', permission: 'settings.read' },
+      { to: '/webhooks', key: 'nav.webhooks', permission: 'webhooks.read' },
+      { to: '/retention', key: 'nav.retention', permission: 'settings.read' },
       { to: '/api-keys', key: 'nav.apiKeys', permission: 'settings.write' },
       { to: '/audit-log', key: 'nav.auditLog', permission: 'settings.read' },
     ],
@@ -91,6 +99,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     items: [
       { to: '/workspaces', key: 'nav.workspaces', ownerOnly: true },
       { to: '/members', key: 'nav.members', ownerOnly: true },
+      { to: '/brand', key: 'nav.brand', ownerOnly: true },
       { to: '/plano', key: 'nav.plan' },
       { to: '/me', key: 'nav.me' },
     ],
@@ -299,7 +308,10 @@ export function Layout() {
     <ConsoleContext.Provider value={value}>
       <div className="flex min-h-screen">
         <aside className="flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white p-4">
-          <p className="text-lg font-semibold text-brand-700">{t('app.name')}</p>
+          <p className="flex items-center gap-2 text-lg font-semibold text-brand-700">
+            <BrandLogo className="h-7 w-auto" />
+            {t('app.name')}
+          </p>
           <p className="mb-4 truncate text-xs text-slate-500">{data.account?.display_name}</p>
           {data.workspaces.length > 0 && (
             <label className="mb-4 flex flex-col gap-1 text-xs text-slate-500">

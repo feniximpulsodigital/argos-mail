@@ -99,6 +99,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     sending: services.sending,
     mailer: services.mailer,
     ai: services.ai,
+    silos: services.silos,
   });
 
   return app;

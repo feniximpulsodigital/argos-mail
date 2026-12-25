@@ -548,3 +548,40 @@ describe('domínios de envio (engine → master) e pausa do envio', () => {
     ]);
   });
 });
+
+describe('domínio próprio do console (engine → master → orquestrador)', () => {
+  async function put(secret: string, tenantId: string, domain: string | null) {
+    const payload = JSON.stringify({ tenant_id: tenantId, domain });
+    const headers = signRequest(
+      secret,
+      { method: 'PUT', pathWithQuery: '/internal/console-domain', body: payload },
+      { now: h.clock.now() },
+    );
+    return h.app.inject({
+      method: 'PUT',
+      url: '/internal/console-domain',
+      headers: { ...headers, 'content-type': 'application/json' },
+      payload,
+    });
+  }
+
+  it('liga no orquestrador, grava no cliente, recusa o domínio de outro e desliga', async () => {
+    const tenantA = await createCourtesy('console-a');
+    const secretA = h.orchestrator.specs.get('t-console-a')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+    const tenantB = await createCourtesy('console-b');
+    const secretB = h.orchestrator.specs.get('t-console-b')?.engineEnv['INTERNAL_API_SECRETS'] ?? '';
+
+    expect((await put(secretB, tenantA, 'mail.loja-a.com.br')).statusCode).toBe(401);
+    const ok = await put(secretA, tenantA, 'mail.loja-a.com.br');
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(h.orchestrator.customDomains.get('t-console-a')).toBe('mail.loja-a.com.br');
+    const tenant = await owner.request('GET', `/api/tenants/${tenantA}`);
+    expect(tenant.json<{ custom_domain: string }>().custom_domain).toBe('mail.loja-a.com.br');
+
+    expect((await put(secretB, tenantB, 'mail.loja-a.com.br')).statusCode).toBe(409);
+    expect(h.orchestrator.customDomains.has('t-console-b')).toBe(false);
+
+    expect((await put(secretA, tenantA, null)).statusCode).toBe(200);
+    expect(h.orchestrator.customDomains.has('t-console-a')).toBe(false);
+  });
+});

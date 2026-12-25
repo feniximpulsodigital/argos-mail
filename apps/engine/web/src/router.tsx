@@ -17,6 +17,10 @@ import { AutomationPage, AutomationsPage } from './pages/automations.tsx';
 import { BroadcastPage, BroadcastsPage } from './pages/broadcasts.tsx';
 import { SegmentPage, SegmentsPage } from './pages/segments.tsx';
 import { DomainsPage } from './pages/domains.tsx';
+import { BrandPage } from './pages/brand.tsx';
+import { FilesPage } from './pages/files.tsx';
+import { RetentionPage } from './pages/retention.tsx';
+import { WebhooksPage } from './pages/webhooks.tsx';
 import { MessageDetailPage, MessagesPage } from './pages/messages.tsx';
 import { SendersPage } from './pages/senders.tsx';
 import { SendingHealthPage } from './pages/sending-health.tsx';
@@ -108,6 +112,10 @@ const messageRoute = createRoute({
   path: '/messages/$messageId',
   component: MessageDetailPage,
 });
+const webhooksRoute = createRoute({ getParentRoute: () => appRoute, path: '/webhooks', component: WebhooksPage });
+const filesRoute = createRoute({ getParentRoute: () => appRoute, path: '/files', component: FilesPage });
+const retentionRoute = createRoute({ getParentRoute: () => appRoute, path: '/retention', component: RetentionPage });
+const brandRoute = createRoute({ getParentRoute: () => appRoute, path: '/brand', component: BrandPage });
 const aiRoute = createRoute({ getParentRoute: () => appRoute, path: '/ai', component: AiPage });
 const sendingHealthRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -149,6 +157,10 @@ const routeTree = rootRoute.addChildren([
     messageRoute,
     sendingHealthRoute,
     aiRoute,
+    webhooksRoute,
+    filesRoute,
+    retentionRoute,
+    brandRoute,
   ]),
 ]);
 
