@@ -21,6 +21,7 @@ export const createServerSchema = z.discriminatedUnion('kind', [
     api_url: z.url({ protocol: /^https?$/ }),
     api_token: z.string().min(10).max(2000),
     backup_storage_provider_id: z.string().max(200).optional(),
+    public_ipv4: z.ipv4().nullable().default(null),
     max_memory_pct: z.int().min(10).max(100).default(80),
     max_disk_pct: z.int().min(10).max(100).default(80),
     max_silos: z.int().min(0).max(10_000).nullable().default(null),
@@ -42,6 +43,7 @@ export const updateServerSchema = z.object({
   max_silos: z.int().min(0).max(10_000).nullable().optional(),
   api_token: z.string().min(10).max(2000).optional(),
   backup_storage_provider_id: z.string().max(200).nullable().optional(),
+  public_ipv4: z.ipv4().nullable().optional(),
 });
 export type UpdateServerInput = z.infer<typeof updateServerSchema>;
 
@@ -126,6 +128,7 @@ export class ServersService {
         apiUrl: input.kind === 'easypanel' ? input.api_url : null,
         apiTokenEnc: input.kind === 'easypanel' ? this.#secretBox.encrypt(input.api_token) : null,
         backupStorageProviderId: input.kind === 'easypanel' ? (input.backup_storage_provider_id ?? null) : null,
+        publicIpv4: input.kind === 'easypanel' ? input.public_ipv4 : null,
         maxMemoryPct: input.max_memory_pct,
         maxDiskPct: input.max_disk_pct,
         maxSilos: input.max_silos,
@@ -156,6 +159,7 @@ export class ServersService {
         ...(input.max_disk_pct !== undefined && { maxDiskPct: input.max_disk_pct }),
         ...(input.max_silos !== undefined && { maxSilos: input.max_silos }),
         ...(input.api_token !== undefined && { apiTokenEnc: this.#secretBox.encrypt(input.api_token) }),
+        ...(input.public_ipv4 !== undefined && { publicIpv4: input.public_ipv4 }),
         ...(input.backup_storage_provider_id !== undefined && {
           backupStorageProviderId: input.backup_storage_provider_id,
         }),

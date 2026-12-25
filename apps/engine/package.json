@@ -15,7 +15,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
     "test": "vitest run",
     "test:integration": "vitest run --mode integration",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "measure:silo": "node --conditions=@argos/source src/testing/measure-silo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

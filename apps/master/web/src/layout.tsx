@@ -9,6 +9,7 @@ const NAV = [
   { to: '/tenants', key: 'nav.tenants' },
   { to: '/plans', key: 'nav.plans' },
   { to: '/servers', key: 'nav.servers' },
+  { to: '/engine-versions', key: 'nav.engineVersions' },
   { to: '/alerts', key: 'nav.alerts' },
   { to: '/announcements', key: 'nav.announcements' },
   { to: '/finance', key: 'nav.finance' },

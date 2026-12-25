@@ -185,6 +185,8 @@ export const servers = pgTable('servers', {
   kind: serverKind().notNull(),
   apiUrl: text(),
   apiTokenEnc: text(),
+  /** IP público do servidor: o DNS da plataforma aponta `<slug>.<domínio>` para ele. */
+  publicIpv4: text(),
   /** Id do destino S3 de backups no Easypanel (configurado uma vez por servidor). */
   backupStorageProviderId: text(),
   status: serverStatus().notNull().default('active'),
@@ -740,4 +742,68 @@ export const sendingDomains = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('sending_domains_domain_idx').on(t.domain), index('sending_domains_tenant_idx').on(t.tenantId)],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Versões do engine e rollout (seção 3.7): por cliente ou em ondas, com rollback automático
+
+export const engineVersions = pgTable('engine_versions', {
+  id: uuid().primaryKey(),
+  /** Versão que o engine informa no `/internal/health` (ex.: 1.4.0). */
+  version: text().notNull().unique(),
+  /** Imagem Docker (ex.: ghcr.io/dono/argos-engine:1.4.0). */
+  image: text().notNull(),
+  notes: text(),
+  /** Usada nos silos novos (uma só). */
+  isDefault: boolean().notNull().default(false),
+  createdBy: text().notNull(),
+  createdAt: createdAt(),
+});
+
+export const rolloutStatus = pgEnum('rollout_status', ['running', 'completed', 'halted']);
+export const rolloutItemStatus = pgEnum('rollout_item_status', [
+  'pending',
+  'updating',
+  'succeeded',
+  'rolled_back',
+  'failed',
+  'skipped',
+]);
+
+export const engineRollouts = pgTable(
+  'engine_rollouts',
+  {
+    id: uuid().primaryKey(),
+    /** `upgrade` leva os silos para a versão; `rollback` devolve cada silo à imagem anterior. */
+    kind: text().$type<'upgrade' | 'rollback'>().notNull(),
+    versionId: uuid().references(() => engineVersions.id),
+    status: rolloutStatus().notNull().default('running'),
+    haltReason: text(),
+    createdBy: text().notNull(),
+    createdAt: createdAt(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index('engine_rollouts_created_idx').on(t.createdAt)],
+);
+
+export const engineRolloutItems = pgTable(
+  'engine_rollout_items',
+  {
+    rolloutId: uuid()
+      .notNull()
+      .references(() => engineRollouts.id, { onDelete: 'cascade' }),
+    tenantId: uuid()
+      .notNull()
+      .references(() => tenants.id),
+    position: integer().notNull(),
+    previousImage: text().notNull(),
+    targetImage: text().notNull(),
+    /** Versão esperada no health depois da troca (nula num rollback para imagem sem versão registrada). */
+    targetVersion: text(),
+    status: rolloutItemStatus().notNull().default('pending'),
+    error: text(),
+    startedAt: timestamp({ withTimezone: true }),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.rolloutId, t.tenantId] }), index('engine_rollout_items_tenant_idx').on(t.tenantId)],
 );

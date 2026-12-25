@@ -138,6 +138,7 @@ export interface Server {
   name: string;
   kind: 'easypanel' | 'docker_local';
   api_url: string | null;
+  public_ipv4: string | null;
   status: 'active' | 'draining' | 'disabled';
   max_memory_pct: number;
   max_disk_pct: number;

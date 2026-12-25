@@ -48,6 +48,8 @@ export interface Orchestrator {
   stopEngine(projectName: string): Promise<void>;
   restartEngine(projectName: string): Promise<void>;
   updateEngineImage(projectName: string, image: string): Promise<void>;
+  /** Dispara agora o backup agendado do banco do silo ("forçar backup"). */
+  runBackup(projectName: string): Promise<void>;
   /** Remove o projeto inteiro (containers, rede e volumes). */
   destroy(projectName: string): Promise<void>;
   capacity(): Promise<ServerCapacity>;

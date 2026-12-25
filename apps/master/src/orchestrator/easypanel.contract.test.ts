@@ -73,6 +73,7 @@ let captured: Captured[];
 let existing: Set<string>;
 /** Domínios que o `listDomains` devolve. */
 let domainsList: unknown[] = [];
+let backupsList: unknown[] = [];
 
 function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -90,6 +91,7 @@ function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<R
     return Promise.resolve(new Response('{}', { status: existing.has(operation) ? 200 : 404 }));
   }
   if (operation === 'listDomains') return Promise.resolve(Response.json(domainsList));
+  if (operation === 'listDatabaseBackups') return Promise.resolve(Response.json(backupsList));
   if (operation === 'getLegacyMonitorSystemStats') {
     return Promise.resolve(
       Response.json({
@@ -113,6 +115,7 @@ function orchestrator(options: { backup?: boolean } = {}) {
 }
 
 beforeEach(() => {
+  backupsList = [];
   captured = [];
   existing = new Set();
   domainsList = [];
@@ -189,6 +192,17 @@ describe('EasypanelOrchestrator × openapi.json', () => {
       expect.arrayContaining(['updatePostgresResources', 'updateAppSourceImage', 'updateAppEnv', 'updateAppResources']),
     );
     for (const request of captured) assertMatchesSpec(request);
+  });
+
+  it('forçar backup executa o backup agendado do banco do silo', async () => {
+    const easypanel = orchestrator();
+    await expect(easypanel.runBackup('t-acme')).rejects.toThrow('não tem backup agendado');
+    backupsList = [{ id: 'bkp-7', enabled: true }];
+    await easypanel.runBackup('t-acme');
+    for (const request of captured) assertMatchesSpec(request);
+    const list = captured.find((r) => r.operation === 'listDatabaseBackups');
+    expect(list?.query.get('projectName')).toBe('t-acme');
+    expect(captured.at(-1)).toMatchObject({ operation: 'runDatabaseBackup', body: { id: 'bkp-7' } });
   });
 
   it('operações de ciclo de vida e capacidade também seguem o contrato', async () => {

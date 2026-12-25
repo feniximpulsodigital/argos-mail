@@ -15,7 +15,10 @@ import {
 import { problems } from '@argos/server-kit';
 import type { SecretBox } from '@argos/server-kit';
 import { eq } from 'drizzle-orm';
+import { recordAudit, requirePermission } from '../audit/service.ts';
+import type { Actor } from '../auth/permissions.ts';
 import type { Database } from '../db/client.ts';
+import { OrchestratorError } from '../orchestrator/types.ts';
 import { plans, silos, tenants } from '../db/schema.ts';
 import { aiPolicyFor } from '../ai/service.ts';
 import { limitsBodyFor } from '../provisioning/service.ts';
@@ -154,6 +157,25 @@ export class SiloControl {
     if (!silo?.internalUrl || silo.engineStoppedAt) return false;
     await this.#call(silo, 'announcements', body);
     return true;
+  }
+
+  /** "Forçar backup" (seção 3.2): executa agora o backup agendado do banco do silo. */
+  async forceBackup(actor: Actor, tenantId: string): Promise<void> {
+    await requirePermission(this.#deps.db, actor, 'tenants.write', {
+      action: 'silos.backup',
+      targetType: 'tenant',
+      targetId: tenantId,
+    });
+    const silo = await this.#silo(tenantId);
+    if (!silo) throw problems.notFound('Este cliente não tem silo.');
+    const server = await this.#deps.servers.get(silo.serverId);
+    try {
+      await this.#deps.servers.orchestratorFor(server).runBackup(silo.projectName);
+    } catch (error) {
+      if (error instanceof OrchestratorError) throw problems.conflict(error.message);
+      throw error;
+    }
+    await recordAudit(this.#deps.db, actor, { action: 'silos.backup', targetType: 'tenant', targetId: tenantId });
   }
 
   /** Para o engine (economia, seção 4.4). O banco e os backups ficam. */

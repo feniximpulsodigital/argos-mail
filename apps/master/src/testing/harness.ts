@@ -22,7 +22,7 @@ import { createDatabase, migrateMaster, type Database } from '../db/client.ts';
 import { MemoryMailer } from '../mail/mailer.ts';
 import { FakeAwsProvisioner } from '../provisioning/aws.ts';
 import { FakeAsaas } from '../asaas/fake.ts';
-import { FakeEngines, FakeOrchestrator, fakeTurnstileFetch, testBillingConfig } from './fakes.ts';
+import { FakeEngines, FakeOrchestrator, FakePlatformDns, fakeTurnstileFetch, testBillingConfig } from './fakes.ts';
 
 export const FAKE_ASAAS_KEY = '$aact_hmlg_chave-de-teste-do-fake';
 
@@ -38,12 +38,16 @@ export interface Harness {
   engines: FakeEngines;
   mailer: MemoryMailer;
   aws: FakeAwsProvisioner;
+  /** DNS da plataforma em memória (host → IP). */
+  dns: FakePlatformDns;
   /** Asaas em memória (webhooks guardados até `asaas.flush()`). */
   asaas: FakeAsaas;
   /** Cadastra a chave do fake e conecta o webhook, como o dono faria no painel. */
   configureAsaas(): Promise<void>;
   /** Execuções enfileiradas e ainda não processadas (com `autoRun` desligado). */
   pendingRuns: string[];
+  /** Rollouts enfileirados e ainda não processados (com `autoRun` desligado). */
+  pendingRollouts: string[];
   autoRun: boolean;
   close(): Promise<void>;
 }
@@ -59,6 +63,7 @@ export async function startHarness(): Promise<Harness> {
   const engines = new FakeEngines(orchestrator);
   const mailer = new MemoryMailer();
   const aws = new FakeAwsProvisioner();
+  const dns = new FakePlatformDns();
   let app: FastifyInstance | null = null;
   const asaas = new FakeAsaas({
     publicBaseUrl: 'https://asaas.test',
@@ -87,6 +92,7 @@ export async function startHarness(): Promise<Harness> {
     orchestratorFor: () => orchestrator,
     aws,
     mailer,
+    platformDns: dns,
     fetch: engines.fetch,
     provisioning: {
       siloBaseDomain: 'argos.test',
@@ -110,6 +116,7 @@ export async function startHarness(): Promise<Harness> {
     engines,
     mailer,
     aws,
+    dns,
     asaas,
     async configureAsaas() {
       const owner = systemActor('teste');
@@ -117,6 +124,7 @@ export async function startHarness(): Promise<Harness> {
       await services.settings.connectWebhook(owner);
     },
     pendingRuns: [],
+    pendingRollouts: [],
     autoRun: true,
     app: undefined as unknown as FastifyInstance,
     async close() {
@@ -125,6 +133,12 @@ export async function startHarness(): Promise<Harness> {
       await container.stop();
     },
   };
+  services.engineVersions.setQueue({
+    async enqueue(rolloutId) {
+      if (harness.autoRun) await services.engineVersions.execute(rolloutId);
+      else harness.pendingRollouts.push(rolloutId);
+    },
+  });
   services.provisioning.setQueue({
     async enqueue(runId) {
       if (harness.autoRun) await services.provisioning.execute(runId);

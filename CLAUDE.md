@@ -84,6 +84,7 @@ Detalhes e justificativas em [ADR-0002](docs/adr/0002-monorepo-e-stack.md).
 | `pnpm --filter @argos/master user:create -- --email … --name …`             | Cria um usuário do master (senha em `ARGOS_NEW_USER_PASSWORD` ou gerada); o 2FA é feito no 1º login              |
 | `pnpm --filter @argos/master db:generate`                                   | Gera migration Drizzle do master (aplicada no boot do master)                                                    |
 | `pnpm --filter @argos/engine db:generate`                                   | Gera migration Drizzle a partir de `src/db/schema.ts` (aplicada no boot do engine)                               |
+| `pnpm --filter @argos/engine measure:silo [imagem]`                         | Mede RAM/CPU de um silo real (imagem de produção + Postgres 18 no Docker), ocioso e sob carga                    |
 | `docker build -f infra/docker/node-app.Dockerfile --build-arg APP=engine .` | Imagem de produção do engine (`APP=master --build-arg PORT=4000` para o master)                                  |
 
 Ainda não existe (entra na Fase 4): `pnpm seed`. Os 3 planos padrão do master são semeados no boot.

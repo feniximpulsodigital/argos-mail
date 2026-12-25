@@ -18,6 +18,7 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
     api_url: '',
     api_token: '',
     backup: '',
+    ip: '',
     mem: '80',
     disk: '80',
     silos: '',
@@ -30,6 +31,7 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         api_url: form.api_url,
         api_token: form.api_token,
         ...(form.backup ? { backup_storage_provider_id: form.backup } : {}),
+        ...(form.ip ? { public_ipv4: form.ip.trim() } : {}),
         max_memory_pct: Number(form.mem),
         max_disk_pct: Number(form.disk),
         max_silos: parseOptionalInt(form.silos),
@@ -62,6 +64,7 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         />
         <TextField label={t('servers.apiToken')} type="password" required autoComplete="off" {...field('api_token')} />
         <TextField label={t('servers.backupProvider')} {...field('backup')} />
+        <TextField label={t('servers.publicIp')} hint={t('servers.publicIpHint')} {...field('ip')} />
         <TextField label={t('servers.maxMemory')} type="number" min={10} max={100} {...field('mem')} />
         <TextField label={t('servers.maxDisk')} type="number" min={10} max={100} {...field('disk')} />
         <TextField
@@ -82,6 +85,37 @@ function NewServerForm({ onDone }: { onDone: () => void }) {
         </div>
       </form>
     </Card>
+  );
+}
+
+/** IP público do servidor (DNS da plataforma), editável no cartão. */
+function PublicIpForm({ server }: { server: Server }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(server.public_ipv4 ?? '');
+  const save = useMutation({
+    mutationFn: () => api.request('PATCH', `/api/servers/${server.id}`, { public_ipv4: value.trim() || null }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['servers'] }),
+  });
+  function submit(event: SyntheticEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+  return (
+    <form className="flex items-end gap-2" onSubmit={submit}>
+      <TextField
+        label={t('servers.publicIp')}
+        hint={t('servers.publicIpHint')}
+        value={value}
+        onChange={(event) => {
+          setValue(event.target.value);
+        }}
+      />
+      <Button type="submit" variant="secondary" disabled={save.isPending}>
+        {t('servers.savePublicIp')}
+      </Button>
+      <ErrorAlert error={save.error} />
+    </form>
   );
 }
 
@@ -199,6 +233,7 @@ export function ServersPage() {
               <p className="text-sm text-red-700">{t('servers.overCapacity', { problem: server.over_capacity })}</p>
             )}
             <MaxSilosForm server={server} />
+            {server.kind === 'easypanel' && <PublicIpForm server={server} />}
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"

@@ -140,6 +140,10 @@ export class DockerLocalOrchestrator implements Orchestrator {
     await this.#docker.getContainer(`${projectName}-engine`).restart({ t: 10 });
   }
 
+  runBackup(): Promise<void> {
+    return Promise.reject(new OrchestratorError('Backup sob demanda só existe nos servidores Easypanel.'));
+  }
+
   async updateEngineImage(projectName: string, image: string): Promise<void> {
     const info = await this.#inspect(`${projectName}-engine`);
     if (!info) throw new OrchestratorError(`engine ${projectName} não existe`);

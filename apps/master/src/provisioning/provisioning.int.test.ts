@@ -167,6 +167,26 @@ describe('provisionamento', () => {
     expect(run.steps.every((step) => step.attempts === 1)).toBe(true);
   });
 
+  it('DNS da plataforma: aponta o endereço do cliente para o IP do servidor dele', async () => {
+    const semIp = await latestRun(await createCourtesy('sem-ip'));
+    expect(semIp.steps.find((s) => s.step === 'create_domain')?.output).toMatchObject({ dns: 'server_without_ip' });
+    expect(h.dns.records.has('sem-ip.argos.test')).toBe(false);
+
+    await h.db.update(servers).set({ publicIpv4: '203.0.113.10' });
+    const comIp = await latestRun(await createCourtesy('com-ip'));
+    expect(comIp.status).toBe('succeeded');
+    expect(comIp.steps.find((s) => s.step === 'create_domain')?.output).toMatchObject({ dns: 'created' });
+    expect(h.dns.records.get('com-ip.argos.test')).toBe('203.0.113.10');
+
+    // O IP aparece (e é editável) na API dos servidores; IP inválido é recusado.
+    const list = (await owner.request('GET', '/api/servers')).json<{ data: { id: string; public_ipv4: string }[] }>();
+    const server = list.data[0];
+    expect(server?.public_ipv4).toBe('203.0.113.10');
+    const bad = await owner.request('PATCH', `/api/servers/${server?.id ?? ''}`, { public_ipv4: '999.1.1.1' });
+    expect(bad.statusCode).toBe(422);
+    await h.db.update(servers).set({ publicIpv4: null });
+  });
+
   it('não escolhe servidor acima de 80% de memória', async () => {
     await h.db.update(servers).set({
       lastCapacity: { memoryUsedPct: 91, diskUsedPct: 10, cpuUsedPct: 5, memoryTotalMb: 8000, measuredAt: '' },

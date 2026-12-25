@@ -10,6 +10,7 @@ import { LoginPage } from './pages/login.tsx';
 import { PlanFormPage, PlansPage } from './pages/plans.tsx';
 import { ProvisioningRunPage } from './pages/provisioning-run.tsx';
 import { ServersPage } from './pages/servers.tsx';
+import { EngineVersionsPage } from './pages/engine-versions.tsx';
 import { SettingsPage } from './pages/settings.tsx';
 import { TenantDetailPage } from './pages/tenant-detail.tsx';
 import { NewTenantPage, TenantsPage } from './pages/tenants.tsx';
@@ -50,6 +51,11 @@ const plansRoute = createRoute({ getParentRoute: () => appRoute, path: '/plans',
 const newPlanRoute = createRoute({ getParentRoute: () => appRoute, path: '/plans/new', component: PlanFormPage });
 const planRoute = createRoute({ getParentRoute: () => appRoute, path: '/plans/$planId', component: PlanFormPage });
 const serversRoute = createRoute({ getParentRoute: () => appRoute, path: '/servers', component: ServersPage });
+const engineVersionsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/engine-versions',
+  component: EngineVersionsPage,
+});
 const alertsRoute = createRoute({ getParentRoute: () => appRoute, path: '/alerts', component: AlertsPage });
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: UsersPage });
 const financeRoute = createRoute({ getParentRoute: () => appRoute, path: '/finance', component: FinancePage });
@@ -72,6 +78,7 @@ const routeTree = rootRoute.addChildren([
     newPlanRoute,
     planRoute,
     serversRoute,
+    engineVersionsRoute,
     alertsRoute,
     usersRoute,
     financeRoute,

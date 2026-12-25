@@ -2,7 +2,7 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
 import type { Clock } from '@argos/shared/dates';
 import type { NonceStore } from '@argos/shared/internal-api';
-import { registerSpaAndProblems, type SecretBox } from '@argos/server-kit';
+import { registerSecurityHeaders, registerSpaAndProblems, type SecretBox } from '@argos/server-kit';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerPublicRoutes } from './billing/public-routes.ts';
@@ -16,6 +16,7 @@ import { registerMonitoringRoutes } from './monitoring/routes.ts';
 import { registerPlanRoutes } from './plans/routes.ts';
 import { registerProvisioningRoutes } from './provisioning/routes.ts';
 import { registerServerRoutes } from './servers/routes.ts';
+import { registerEngineVersionRoutes } from './engine-versions/routes.ts';
 import { registerTenantRoutes } from './tenants/routes.ts';
 import { registerUserRoutes } from './users/routes.ts';
 import { registerAnnouncementRoutes } from './announcements/routes.ts';
@@ -50,6 +51,7 @@ export const API_PREFIXES = ['/api/', '/public/', '/webhooks/', '/internal/'] as
 /** Servidor do Painel Master: API do painel, API pública do site, API interna dos silos, webhooks e a SPA. */
 export async function buildMasterApp(options: MasterAppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false, trustProxy: true, bodyLimit: 1024 * 1024 });
+  registerSecurityHeaders(app, { hsts: options.cookieSecure });
   await registerSpaAndProblems(app, { webRoot: options.webRoot, apiPrefixes: API_PREFIXES });
   await app.register(fastifyCookie);
   await app.register(fastifyRateLimit, { global: false });
@@ -70,6 +72,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
   registerPlanRoutes(app, services.plans);
   registerTenantRoutes(app, services.tenants);
   registerServerRoutes(app, services.servers);
+  registerEngineVersionRoutes(app, services.engineVersions, services.silos);
   registerProvisioningRoutes(app, services.provisioning);
   registerMonitoringRoutes(app, services.alerts, options.db);
   registerBillingRoutes(app, {

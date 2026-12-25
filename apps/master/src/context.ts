@@ -28,6 +28,8 @@ import { Monitor } from './monitoring/monitor.ts';
 import { PlansService } from './plans/service.ts';
 import type { AwsProvisioner } from './provisioning/aws.ts';
 import { SendingService } from './sending/service.ts';
+import type { PlatformDns } from './dns/platform-dns.ts';
+import { EngineVersionsService } from './engine-versions/service.ts';
 import { ProvisioningService, type ProvisioningConfig } from './provisioning/service.ts';
 import { ServersService, type OrchestratorFactory } from './servers/service.ts';
 import { SiloControl } from './silos/control.ts';
@@ -58,6 +60,8 @@ export interface ServiceDeps {
   aws: AwsProvisioner;
   mailer: Mailer;
   provisioning: ProvisioningConfig;
+  /** DNS da plataforma (Cloudflare); ausente = o DNS dos silos é cuidado fora do master. */
+  platformDns?: PlatformDns | null;
   billing: BillingConfig;
   /** `fetch` das chamadas aos engines (testes). */
   fetch?: typeof fetch;
@@ -71,6 +75,7 @@ export interface Services {
   servers: ServersService;
   alerts: AlertsService;
   provisioning: ProvisioningService;
+  engineVersions: EngineVersionsService;
   monitor: Monitor;
   silos: SiloControl;
   settings: SettingsService;
@@ -114,7 +119,20 @@ export function createServices(deps: ServiceDeps): Services {
     aws: deps.aws,
     mailer,
     config: deps.provisioning,
+    platformDns: deps.platformDns ?? null,
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
+  });
+  const provisioningService = provisioning;
+
+  const engineVersions = new EngineVersionsService({
+    db,
+    pool: deps.pool,
+    clock,
+    servers,
+    alerts,
+    checkHealth: (silo) => provisioningService.checkHealth(silo),
+    healthTimeoutMs: deps.provisioning.healthTimeoutMs,
+    healthPollMs: deps.provisioning.healthPollMs,
   });
 
   const silos = new SiloControl({ db, clock, secretBox, servers, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
@@ -179,6 +197,7 @@ export function createServices(deps: ServiceDeps): Services {
     servers,
     alerts,
     provisioning,
+    engineVersions,
     monitor: new Monitor({ db, clock, alerts, provisioning, servers }),
     silos,
     settings,

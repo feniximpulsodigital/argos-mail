@@ -1,4 +1,5 @@
 import { Badge, Button, SelectField, TextAreaField, TextField } from '@argos/ui';
+import { TenantEngineSection } from './engine-versions.tsx';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
@@ -291,6 +292,9 @@ export function TenantDetailPage() {
 
         {data.silo && <TenantSending tenantId={data.id} />}
         {data.silo && <TenantAiSection tenantId={data.id} />}
+        {data.silo && (
+          <TenantEngineSection tenantId={data.id} image={data.silo.engine_image} version={data.silo.engine_version} />
+        )}
 
         <Section
           title={t('tenantDetail.provisioning')}

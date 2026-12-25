@@ -50,7 +50,13 @@ export class FakeOrchestrator implements Orchestrator {
   startEngine = (project: string) => this.#record(`start:${project}`);
   stopEngine = (project: string) => this.#record(`stop:${project}`);
   restartEngine = (project: string) => this.#record(`restart:${project}`);
-  updateEngineImage = (project: string) => this.#record(`update:${project}`);
+  /** Imagem trocada por `updateEngineImage` (o engine falso passa a informar a tag como versão). */
+  readonly images = new Map<string, string>();
+  updateEngineImage = async (project: string, image: string) => {
+    await this.#record(`update:${project}:${image}`);
+    this.images.set(project, image);
+  };
+  runBackup = (project: string) => this.#record(`backup:${project}`);
   destroy = (project: string) => this.#record(`destroy:${project}`);
   capacity = () => Promise.resolve(this.capacityValue);
 }
@@ -66,6 +72,8 @@ export class FakeEngines {
   /** Estado de suspensão por projeto, como o engine o veria. */
   readonly suspended = new Map<string, boolean>();
   healthStatus: HealthResponse['status'] = 'ok';
+  /** Imagens que sobem quebradas (health `down`), para testar o rollback automático. */
+  readonly brokenImages = new Set<string>();
   unreachable = false;
   readonly #nonces = new MemoryNonceStore();
   readonly #orchestrator: FakeOrchestrator;
@@ -95,9 +103,10 @@ export class FakeEngines {
     this.requests.push(`${init?.method ?? 'GET'} ${url.pathname} ${project}`);
 
     if (url.pathname === engineInternalRoutes.health.path) {
+      const image = this.#orchestrator.images.get(project);
       return Response.json({
-        status: this.healthStatus,
-        version: '0.1.0-fake',
+        status: image && this.brokenImages.has(image) ? 'down' : this.healthStatus,
+        version: image ? (image.split(':').at(-1) ?? image) : '0.1.0-fake',
         internal_api_version: INTERNAL_API_VERSION,
         uptime_seconds: 10,
         checked_at: new Date().toISOString(),
@@ -164,4 +173,16 @@ export function testBillingConfig(fetchImpl?: typeof fetch): BillingConfig {
     turnstileSecret: '1x0000000000000000000000000000000AA',
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   };
+}
+
+/** DNS da plataforma em memória: host → IPv4. */
+export class FakePlatformDns {
+  readonly records = new Map<string, string>();
+
+  async pointA(host: string, ipv4: string): Promise<'created' | 'updated' | 'unchanged'> {
+    await Promise.resolve();
+    const current = this.records.get(host);
+    this.records.set(host, ipv4);
+    return current === undefined ? 'created' : current === ipv4 ? 'unchanged' : 'updated';
+  }
 }

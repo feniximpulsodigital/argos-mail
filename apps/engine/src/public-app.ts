@@ -1,6 +1,6 @@
 import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
-import { registerSpaAndProblems } from '@argos/server-kit';
+import { registerSecurityHeaders, registerSpaAndProblems } from '@argos/server-kit';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { registerAiRoutes } from './ai/routes.ts';
 import { registerConsoleRoutes } from './console/routes.ts';
@@ -52,6 +52,7 @@ export const DEFAULT_RATE_LIMITS: RateLimits = {
 export async function buildPublicApp(options: PublicAppOptions): Promise<FastifyInstance> {
   // Links assinados das páginas públicas passam dos 100 caracteres padrão de um parâmetro de rota.
   const app = Fastify({ logger: options.logger ?? false, trustProxy: true, routerOptions: { maxParamLength: 1000 } });
+  registerSecurityHeaders(app, { hsts: options.cookieSecure === true });
   await registerSpaAndProblems(app, {
     webRoot: options.webRoot,
     // `/oauth/consent` fica com o console (SPA); os endpoints do servidor de autorização, não.

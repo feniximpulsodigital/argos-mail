@@ -11,10 +11,12 @@ import type { Dunning } from '../billing/dunning.ts';
 import type { BillingEvents, EventQueue } from '../billing/events.ts';
 import type { FinanceService } from '../billing/finance.ts';
 import type { Monitor } from '../monitoring/monitor.ts';
+import type { EngineVersionsService, RolloutQueue } from '../engine-versions/service.ts';
 import type { ProvisioningQueue, ProvisioningService } from '../provisioning/service.ts';
 
 const QUEUES = {
   provision: 'provision',
+  engineRollout: 'engine-rollout',
   monitorSilos: 'monitor-silos',
   monitorServers: 'monitor-servers',
   asaasEvent: 'asaas-event',
@@ -27,6 +29,7 @@ const QUEUES = {
 export interface JobsOptions {
   connectionString: string;
   provisioning: ProvisioningService;
+  engineVersions: EngineVersionsService;
   monitor: Monitor;
   events: BillingEvents;
   dunning: Dunning;
@@ -39,6 +42,7 @@ export interface JobsOptions {
 
 export interface Jobs {
   queue: ProvisioningQueue;
+  rollouts: RolloutQueue;
   events: EventQueue;
   stop(): Promise<void>;
 }
@@ -54,6 +58,8 @@ export async function startJobs(options: JobsOptions): Promise<Jobs> {
 
   // O provisionamento cuida das próprias falhas (passo com erro + alerta + reexecução manual).
   await boss.createQueue(QUEUES.provision, { retryLimit: 0, expireInSeconds: 3600 });
+  // Um silo por vez e com rollback próprio; o job só não pode ficar órfão (a reexecução continua).
+  await boss.createQueue(QUEUES.engineRollout, { retryLimit: 3, retryDelay: 60, expireInSeconds: 6 * 3600 });
   await boss.createQueue(QUEUES.monitorSilos, { retryLimit: 0, expireInSeconds: 300 });
   await boss.createQueue(QUEUES.monitorServers, { retryLimit: 0, expireInSeconds: 300 });
   // Evento do Asaas com erro é repetido com espera crescente; o job de hora em hora pega o que sobrar.
@@ -71,6 +77,9 @@ export async function startJobs(options: JobsOptions): Promise<Jobs> {
   if (options.runWorkers) {
     await boss.work<{ runId: string }>(QUEUES.provision, async ([job]) => {
       if (job) await options.provisioning.execute(job.data.runId);
+    });
+    await boss.work<{ rolloutId: string }>(QUEUES.engineRollout, async ([job]) => {
+      if (job) await options.engineVersions.execute(job.data.rolloutId);
     });
     await boss.work(QUEUES.monitorSilos, async () => {
       await options.monitor.checkSilos();
@@ -109,6 +118,11 @@ export async function startJobs(options: JobsOptions): Promise<Jobs> {
     queue: {
       async enqueue(runId) {
         await boss.send(QUEUES.provision, { runId });
+      },
+    },
+    rollouts: {
+      async enqueue(rolloutId) {
+        await boss.send(QUEUES.engineRollout, { rolloutId }, { singletonKey: rolloutId });
       },
     },
     events: {

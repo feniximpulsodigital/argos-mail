@@ -20,6 +20,7 @@ function serializeServer(server: ServerRow, siloCount?: number) {
     api_url: server.apiUrl,
     has_api_token: server.apiTokenEnc !== null,
     backup_storage_provider_id: server.backupStorageProviderId,
+    public_ipv4: server.publicIpv4,
     status: server.status,
     max_memory_pct: server.maxMemoryPct,
     max_disk_pct: server.maxDiskPct,

@@ -591,9 +591,36 @@ de carga de envio; publicação de imagens no GHCR; primeiro cliente real.
 
 Critérios de aceite:
 
-- [ ] Restauração de backup de um silo executada e cronometrada.
-- [ ] Capacidade medida registrada e refletida no master.
-- [ ] Fluxo completo em homologação com Asaas sandbox e SES no domínio de teste.
+- [x] Restauração de backup de um silo executada e cronometrada (local; repetir na homologação).
+- [x] Capacidade medida registrada e refletida no master (local; repetir na homologação).
+- [ ] Fluxo completo em homologação com Asaas sandbox e SES no domínio de teste. **Depende do dono:** VPS,
+      Easypanel, contas AWS/Asaas/Cloudflare e o domínio.
+
+### Resultado da Fase 10 (parte local)
+
+- **Runbook:** [docs/runbooks/producao-easypanel.md](runbooks/producao-easypanel.md) cobre homologação,
+  servidor principal, DNS, servidores extras, atualização em ondas, backups e restauração, hardening e
+  capacidade.
+- **Imagens no GHCR:** workflow `release.yml` publica engine e master a cada tag `v*`
+  (`X.Y.Z`, `X.Y`, `sha-…`). O master passa a credencial do registry ao Easypanel
+  (`ENGINE_REGISTRY_USERNAME/PASSWORD`).
+- **Versões do engine (seção 3.7):** registro de versões, versão padrão para silos novos, rollout por
+  cliente ou em ondas, um silo por vez conferido pelo health, **rollback automático** quando falha (a onda
+  para e abre alerta crítico) e rollback manual por cliente. Teste: `engine-versions.int.test.ts`.
+- **Forçar backup** (seção 3.2) pela página do cliente (`listDatabaseBackups` → `runDatabaseBackup`, com
+  teste de contrato contra o openapi.json).
+- **DNS da plataforma:** com vários servidores, o master cria o registro A `<slug>.<domínio>` → IP do
+  servidor do silo na Cloudflare (teste unitário do cliente e de integração no provisionamento).
+- **Backup e restauração:** `restore-drill.int.test.ts` faz `pg_dump -Fc` e `pg_restore` de um silo com
+  200 mil contatos e compara todas as tabelas: dump 1,3 s (6,2 MB), restauração 2,6 s.
+- **Capacidade:** `pnpm --filter @argos/engine measure:silo` sobe a imagem de produção com Postgres 18 e mede
+  ocioso ~200 MiB, pico ~465 MiB (importação de 50 mil + API). Estimativa no runbook (~30 clientes num VPS
+  de 12 GB). O master já usa a memória medida do servidor para parar de alocar acima de 80%.
+- **Hardening:** cabeçalhos de segurança (HSTS com HTTPS, nosniff, frame-ancestors, Referrer-Policy,
+  Permissions-Policy) no master e no engine.
+- **A confirmar num Easypanel real:** formato da resposta de `listDatabaseBackups` (status dos backups no
+  painel), certificado do domínio próprio, rede entre projetos (`MASTER_INTERNAL_URL`), unidades de
+  `resources`.
 
 ## Fase 11 — Backlog
 

@@ -1,4 +1,5 @@
 import { createPool, loggerOptions, PgNonceStore, SecretBox } from '@argos/server-kit';
+import { CloudflarePlatformDns } from './dns/platform-dns.ts';
 import { systemClock } from '@argos/shared/dates';
 import pino from 'pino';
 import { buildMasterApp } from './app.ts';
@@ -36,12 +37,23 @@ const services = createServices({
           apiUrl: server.apiUrl ?? '',
           token: services.servers.decryptToken(server),
           backupStorageProviderId: server.backupStorageProviderId,
+          registry:
+            config.ENGINE_REGISTRY_USERNAME && config.ENGINE_REGISTRY_PASSWORD
+              ? { username: config.ENGINE_REGISTRY_USERNAME, password: config.ENGINE_REGISTRY_PASSWORD }
+              : null,
         }),
   aws:
     config.SES_MODE === 'aws' && config.AWS_ACCOUNT_ID
       ? new AwsSesProvisioner({ region: config.AWS_REGION, accountId: config.AWS_ACCOUNT_ID })
       : new FakeAwsProvisioner(),
   mailer: new SmtpMailer(config.SMTP_URL, config.MAIL_FROM),
+  platformDns:
+    config.PLATFORM_DNS_CLOUDFLARE_TOKEN && config.PLATFORM_DNS_CLOUDFLARE_ZONE_ID
+      ? new CloudflarePlatformDns({
+          token: config.PLATFORM_DNS_CLOUDFLARE_TOKEN,
+          zoneId: config.PLATFORM_DNS_CLOUDFLARE_ZONE_ID,
+        })
+      : null,
   provisioning: {
     siloBaseDomain: config.SILO_BASE_DOMAIN,
     publicScheme: config.SILO_PUBLIC_SCHEME,
@@ -69,6 +81,7 @@ if (config.NODE_ENV !== 'production') await services.servers.ensureDockerLocal()
 const jobs = await startJobs({
   connectionString: config.DATABASE_URL,
   provisioning: services.provisioning,
+  engineVersions: services.engineVersions,
   monitor: services.monitor,
   events: services.events,
   dunning: services.dunning,
@@ -80,6 +93,7 @@ const jobs = await startJobs({
   },
 });
 services.provisioning.setQueue(jobs.queue);
+services.engineVersions.setQueue(jobs.rollouts);
 services.events.setQueue(jobs.events);
 
 const nonceStore = new PgNonceStore(pool);

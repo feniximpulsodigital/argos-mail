@@ -19,7 +19,8 @@ import type pg from 'pg';
 import { recordAudit, requirePermission } from '../audit/service.ts';
 import { systemActor, type Actor } from '../auth/permissions.ts';
 import type { Database } from '../db/client.ts';
-import { plans, provisioningRuns, provisioningSteps, silos, tenants } from '../db/schema.ts';
+import type { PlatformDns } from '../dns/platform-dns.ts';
+import { engineVersions, plans, provisioningRuns, provisioningSteps, silos, tenants } from '../db/schema.ts';
 import type { Mailer } from '../mail/mailer.ts';
 import { welcomeEmail } from '../mail/templates.ts';
 import type { AlertsService } from '../monitoring/alerts.ts';
@@ -64,6 +65,8 @@ export interface ProvisioningDeps {
   aws: AwsProvisioner;
   mailer: Mailer;
   config: ProvisioningConfig;
+  /** DNS da plataforma (produção com vários servidores); nulo = o DNS é cuidado fora do master. */
+  platformDns?: PlatformDns | null;
   fetch?: typeof fetch;
 }
 
@@ -308,6 +311,15 @@ export class ProvisioningService {
     return silo;
   }
 
+  /** Aponta o host do silo para o IP do servidor dele (só com DNS da plataforma configurado). */
+  async #pointDns(silo: SiloRow, publicUrl: string): Promise<string> {
+    const dns = this.#deps.platformDns;
+    if (!dns) return 'not_configured';
+    const server = await this.#deps.servers.get(silo.serverId);
+    if (!server.publicIpv4) return 'server_without_ip';
+    return dns.pointA(new URL(publicUrl).hostname, server.publicIpv4);
+  }
+
   async #orchestrator(silo: SiloRow): Promise<Orchestrator> {
     return this.#deps.servers.orchestratorFor(await this.#deps.servers.get(silo.serverId));
   }
@@ -384,11 +396,16 @@ export class ProvisioningService {
         const existing = await tx.query.silos.findFirst({ where: eq(silos.tenantId, tenant.id) });
         if (existing) return { generated: false, server_id: existing.serverId };
         const server = await this.#deps.servers.allocate(tx, preferredId);
+        // Silo novo nasce na versão padrão do engine (registro de versões); sem ela, na ENGINE_IMAGE.
+        const [defaultVersion] = await tx
+          .select({ image: engineVersions.image })
+          .from(engineVersions)
+          .where(eq(engineVersions.isDefault, true));
         await tx.insert(silos).values({
           tenantId: tenant.id,
           serverId: server.id,
           projectName: projectNameFor(tenant.slug),
-          engineImage: config.engineImage,
+          engineImage: defaultVersion?.image ?? config.engineImage,
           encryptionKeyEnc: secretBox.encrypt(generateEncryptionKey()),
           internalSecretEnc: secretBox.encrypt(generateToken(32)),
           dbPasswordEnc: secretBox.encrypt(generateToken(24)),
@@ -447,7 +464,7 @@ export class ProvisioningService {
       const { publicUrl } = await orchestrator.ensureDomain(spec);
       const internalUrl = await orchestrator.internalUrl(spec);
       await this.#deps.db.update(silos).set({ publicUrl, internalUrl }).where(eq(silos.tenantId, silo.tenantId));
-      return { public_url: publicUrl };
+      return { public_url: publicUrl, dns: await this.#pointDns(silo, publicUrl) };
     },
 
     wait_healthy: async ({ tenant }) => {

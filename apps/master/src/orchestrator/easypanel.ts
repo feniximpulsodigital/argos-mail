@@ -117,6 +117,24 @@ export class EasypanelOrchestrator implements Orchestrator {
     }
   }
 
+  /**
+   * Backup sob demanda: acha o backup agendado do banco do silo (`listDatabaseBackups`) e o executa
+   * (`runDatabaseBackup`). O formato da lista não tem schema no openapi.json: usa só o `id` de cada item.
+   */
+  async runBackup(projectName: string): Promise<void> {
+    const list = await this.#get('listDatabaseBackups', { projectName, serviceName: DB_SERVICE });
+    const id = (Array.isArray(list) ? list : [])
+      .map(asRecord)
+      .map((item) => item?.['id'])
+      .find((value): value is string => typeof value === 'string' && value.length > 0);
+    if (!id) {
+      throw new OrchestratorError(
+        'Este silo não tem backup agendado no Easypanel (configure o destino S3 do servidor e reprovisione).',
+      );
+    }
+    await this.#post('runDatabaseBackup', { id });
+  }
+
   async ensureEngine(spec: SiloSpec): Promise<void> {
     const service = { projectName: spec.projectName, serviceName: ENGINE_SERVICE };
     const env = toDotEnv({ ...spec.engineEnv, DATABASE_URL: this.databaseUrl(spec) });

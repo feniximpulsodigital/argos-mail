@@ -57,6 +57,13 @@
       "when": 1798225107892,
       "tag": "0007_ai",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798229533217,
+      "tag": "0008_operations",
+      "breakpoints": true
     }
   ]
 }

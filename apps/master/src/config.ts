@@ -72,6 +72,12 @@ const envSchema = z
       .string()
       .regex(/^\d{12}$/)
       .optional(),
+    /** DNS da plataforma na Cloudflare (zona de SILO_BASE_DOMAIN): token com DNS Edit e o id da zona. */
+    /** Credencial de leitura do registry da imagem do engine (GHCR privado: usuário + token read:packages). */
+    ENGINE_REGISTRY_USERNAME: z.string().min(1).optional(),
+    ENGINE_REGISTRY_PASSWORD: z.string().min(1).optional(),
+    PLATFORM_DNS_CLOUDFLARE_TOKEN: z.string().min(20).optional(),
+    PLATFORM_DNS_CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
   })
   .superRefine((env, ctx) => {
     if (env.SES_MODE === 'aws' && !env.AWS_ACCOUNT_ID) {
