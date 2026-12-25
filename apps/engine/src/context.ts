@@ -18,6 +18,7 @@ import { ContactsService } from './contacts/service.ts';
 import { Suppressions } from './contacts/suppression.ts';
 import type { Database } from './db/client.ts';
 import { QUEUES, type JobQueue } from './jobs/queue.ts';
+import { BroadcastsService } from './broadcasts/service.ts';
 import { PublicSubscriptionService } from './lists/public.ts';
 import { ListsService } from './lists/service.ts';
 import type { SystemMailer } from './mail/system-mail.ts';
@@ -80,6 +81,7 @@ export function createServices(deps: ServiceDeps) {
   const templates = new TemplatesService(db, clock);
   const messages = new MessagesService({ db, clock, keys, queue: deps.queue });
   const limiter = new PriorityRateLimiter(1, deps.limiterClock);
+  const breaker = new CircuitBreaker();
   const dispatcher = new Dispatcher({
     db,
     clock,
@@ -89,7 +91,7 @@ export function createServices(deps: ServiceDeps) {
     queue: deps.queue,
     runtime,
     limiter,
-    breaker: new CircuitBreaker(),
+    breaker,
   });
   const domains = new DomainsService({
     db,
@@ -98,6 +100,33 @@ export function createServices(deps: ServiceDeps) {
     resolver: deps.dnsResolver ?? systemResolver,
     mailer,
     usage,
+    publicUrl,
+  });
+  const publicLists = new PublicSubscriptionService({
+    db,
+    clock,
+    keys,
+    suppressions,
+    lists,
+    contacts,
+    usage,
+    publicUrl,
+    captcha: deps.captcha ?? ((secret) => new TurnstileVerifier(secret)),
+  });
+  const broadcasts = new BroadcastsService({
+    db,
+    clock,
+    keys,
+    suppressions,
+    usage,
+    templates,
+    senders,
+    publicLists,
+    queue: deps.queue,
+    runtime,
+    limiter,
+    breaker,
+    refreshRate: () => dispatcher.refreshRate(),
     publicUrl,
   });
   return {
@@ -155,17 +184,8 @@ export function createServices(deps: ServiceDeps) {
       suppressions,
       enqueue: (importId) => deps.queue.send(QUEUES.contactImport, { import_id: importId }),
     }),
-    publicLists: new PublicSubscriptionService({
-      db,
-      clock,
-      keys,
-      suppressions,
-      lists,
-      contacts,
-      usage,
-      publicUrl,
-      captcha: deps.captcha ?? ((secret) => new TurnstileVerifier(secret)),
-    }),
+    publicLists,
+    broadcasts,
   };
 }
 

@@ -7,6 +7,7 @@ import { problems } from '@argos/server-kit';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { apiKeyInputSchema } from '../api-keys/service.ts';
+import { registerBroadcastsV1 } from '../broadcasts/routes.ts';
 import { fieldInputSchema } from '../contacts/fields.ts';
 import { importMappingSchema, MAX_IMPORT_BYTES } from '../contacts/imports.ts';
 import {
@@ -67,6 +68,7 @@ export function registerV1Routes(app: FastifyInstance, services: Services, perMi
 
   // --- Envio: domínios, remetentes, templates, transacional, mensagens ----------------------
   registerSendingV1(app, services, actor);
+  registerBroadcastsV1(app, services, actor);
 
   // --- Workspace atual -----------------------------------------------------------------------
 

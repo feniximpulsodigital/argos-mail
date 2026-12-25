@@ -389,9 +389,41 @@ listas por etapa e cliques por link (total e únicos); campanha sem rastreamento
 
 Critérios de aceite:
 
-- [ ] Campanha de 100 mil destinatários (Mailpit/fake) pausada no meio e retomada sem duplicar nem perder.
-- [ ] A/B escolhe a vencedora pela métrica configurada e envia o restante (teste com relógio controlado).
-- [ ] Cabeçalhos de descadastro one-click presentes e funcionais.
+- [x] Campanha de 100 mil destinatários (Mailpit/fake) pausada no meio e retomada sem duplicar nem perder.
+- [x] A/B escolhe a vencedora pela métrica configurada e envia o restante (teste com relógio controlado).
+- [x] Cabeçalhos de descadastro one-click presentes e funcionais.
+
+### Resultado da Fase 6 (2026-12-24)
+
+- **Verificação:** `pnpm verify` verde; `pnpm e2e` verde (o fluxo do console agora cria um template de
+  marketing e uma campanha para a lista, envia, confere no Mailpit o corpo com "Cancelar inscrição" e os
+  cabeçalhos `List-Unsubscribe` / `List-Unsubscribe-Post`, e espera "Concluída" no relatório).
+- **100 mil destinatários:** `broadcasts.int.test.ts` pausa a campanha **no meio de um lote** (no envio
+  31.234), confere que nada mais sai enquanto pausada, retoma e termina com 100.000 envios, um por
+  destinatário. Medido em **133 s** (Windows + Docker Desktop, adaptador fake; o limite do teste é 400 s).
+- **Desenho:** a audiência é congelada no início em `broadcast_recipients`, que é a fila durável; cada job
+  processa um lote (cerca de um minuto no ritmo do plano, até 500), pega os pendentes com
+  `FOR UPDATE SKIP LOCKED` e grava o resultado a cada 100 envios num comando só. Pausa e cancelamento valem no
+  próximo ponto de gravação; o que não saiu volta para `pending`. Lote de worker que caiu volta à fila
+  depois de 10 min. Retentativa com backoff (30 s, 1 min, 2 min... até 6 tentativas); "enviado" é o que o
+  provedor aceitou. Falhas ficam 7 dias com reenvio (`POST /v1/broadcasts/{id}/retries`).
+- **API:** `/v1/broadcasts` (CRUD), `PUT /v1/broadcasts/{id}/state` (`sending`, `scheduled` com
+  `scheduled_at` ou `scheduled_local` + `timezone`, `paused`, `canceled`, `draft`),
+  `PUT /v1/broadcasts/{id}/winner`, `GET /v1/broadcasts/{id}/report` (funil, por variação, cliques por link
+  com totais e únicos), `GET /v1/broadcasts/{id}/recipients?stage=` e `POST /v1/audience-estimates`.
+- **Teste A/B:** 2 a 4 variações (template e/ou assunto), amostra de 2% a 50% dividida igualmente, espera de
+  1 a 168 h, vencedora por abertura, clique ou escolha manual; empate fica com a primeira variação.
+- **Conteúdo:** UTM nos links (também sem rastreamento), rodapé de descadastro quando o template não traz o
+  link (`{{ unsubscribe_url }}` e `{{ preferences_url }}` disponíveis no Liquid), descadastro atribuído à
+  campanha no relatório. O Liquid do template é interpretado uma vez por lote.
+- **Console:** lista de campanhas, edição (listas com contagem ao vivo, remetente, variações, teste A/B, UTM,
+  rastreamento), enviar agora, agendar com fuso, pausar, retomar, cancelar, reenviar falhas, escolher a
+  vencedora e relatório com quem chegou a cada etapa.
+- **Decidido por padrão (revisável pelo dono):**
+  - a audiência desta fase é por listas; o filtro por segmento entra com os segmentos na Fase 7;
+  - com mais de uma lista, o link de descadastro tira o contato de todas as listas da conta (com uma lista,
+    só dela);
+  - o HTML de campanha não é guardado por destinatário (só os links, para o redirecionamento do clique).
 
 ## Fase 7 — Engine: inteligência
 

@@ -112,3 +112,47 @@ export function startOfCalendarDay(instant: Date, timeZone: string = BILLING_TIM
   }
   return new Date(midnightUtc);
 }
+
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/** Deslocamento do fuso (ms) naquele instante: hora local menos UTC. */
+function zoneOffsetMs(instant: Date, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(instant);
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+/**
+ * Data e hora de parede (`AAAA-MM-DDTHH:mm`) num fuso → instante. Na hora que não existe (início do
+ * horário de verão) cai no primeiro instante válido depois dela.
+ */
+export function zonedTimeToInstant(local: string, timeZone: string): Date {
+  const match = LOCAL_DATE_TIME.exec(local);
+  if (!match) throw new RangeError(`data e hora inválida: ${local}`);
+  const [, y, mo, d, h, mi] = match.map(Number) as [number, number, number, number, number, number];
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  let instant = wall - zoneOffsetMs(new Date(wall), timeZone);
+  // Segunda passada: o deslocamento pode mudar entre o palpite e o resultado (troca de horário).
+  instant = wall - zoneOffsetMs(new Date(instant), timeZone);
+  return new Date(instant);
+}
+
+/** Fuso IANA válido para o `Intl` deste runtime. */
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}

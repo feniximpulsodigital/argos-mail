@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { assertCan, recordAudit, requirePermission, workspaceOf } from '../access/audit.ts';
 import type { Actor } from '../access/permissions.ts';
 import type { Database } from '../db/client.ts';
-import { senders, sendingDomains, transactionalNotifications } from '../db/schema.ts';
+import { broadcasts, senders, sendingDomains, transactionalNotifications } from '../db/schema.ts';
 
 const emailSchema = z
   .email()
@@ -177,6 +177,8 @@ export class SendersService {
       .from(transactionalNotifications)
       .where(eq(transactionalNotifications.senderId, id));
     if ((inUse?.n ?? 0) > 0) throw problems.conflict('Este remetente é usado por notificações transacionais.');
+    const [inBroadcasts] = await this.#db.select({ n: count() }).from(broadcasts).where(eq(broadcasts.senderId, id));
+    if ((inBroadcasts?.n ?? 0) > 0) throw problems.conflict('Este remetente é usado por campanhas.');
     await this.#db.delete(senders).where(eq(senders.id, id));
     await recordAudit(this.#db, actor, { action: 'senders.delete', targetType: 'sender', targetId: id });
   }

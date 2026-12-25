@@ -146,6 +146,11 @@ export class TemplatesService {
     return row;
   }
 
+  /** Uma versão já gravada (as campanhas congelam a versão no início do envio). */
+  versionRow(templateId: string, version: number): Promise<VersionRow> {
+    return this.#version(templateId, version);
+  }
+
   /** Versão atual compilada, para o envio. */
   async compiled(workspaceId: string, id: string): Promise<{ template: TemplateRow; version: VersionRow }> {
     const template = await this.#find(workspaceId, id);

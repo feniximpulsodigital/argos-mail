@@ -5,7 +5,7 @@
  * master entra no console com motivo e a entrada aparece no registro de atividades do cliente.
  */
 import { expect, test } from '@playwright/test';
-import { waitForEmail } from '../src/mailpit.ts';
+import { emailHeaders, waitForEmail } from '../src/mailpit.ts';
 import { loginOwner } from '../src/owner.ts';
 import { SILO_SLUG_PREFIX } from '../src/settings.ts';
 
@@ -200,6 +200,34 @@ test('cliente em cortesia ganha um silo e o owner entra no console', async ({ pa
     await page.getByRole('link', { name: 'Mensagens', exact: true }).click();
     await page.getByRole('link', { name: contactEmail }).click();
     await expect(page.getByTestId('message-events').getByText('Aceito pelo provedor')).toBeVisible();
+  });
+
+  await test.step('cria uma campanha para a lista e envia, com descadastro em um clique no cabeçalho', async () => {
+    await page.getByRole('link', { name: 'Templates', exact: true }).click();
+    await page.getByRole('button', { name: 'Novo template' }).click();
+    await page.getByLabel('Nome', { exact: true }).fill('Novidades de dezembro');
+    await page.getByLabel('Assunto', { exact: true }).fill('Novidades para {{ contact.first_name }}');
+    await page.getByRole('button', { name: 'Salvar nova versão' }).click();
+    await expect(page.getByRole('heading', { name: 'Novidades de dezembro' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Campanhas', exact: true }).click();
+    await page.getByRole('button', { name: 'Nova campanha' }).click();
+    await page.getByLabel('Nome interno').fill('Dezembro E2E');
+    await page.getByLabel('Novidades E2E').check();
+    await expect(page.getByTestId('audience-estimate')).toHaveText('1 contato inscrito receberá esta campanha.');
+    await page.getByLabel('Template', { exact: true }).selectOption({ label: 'Novidades de dezembro' });
+    await page.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Dezembro E2E' })).toBeVisible();
+    await page.getByRole('button', { name: 'Enviar agora' }).click();
+    await page.getByRole('button', { name: 'Confirmar envio agora' }).click();
+
+    const email = await waitForEmail(contactEmail, { subject: 'Novidades para Ana' });
+    expect(email.HTML).toContain('Cancelar inscrição');
+    const headers = await emailHeaders(email.ID);
+    expect(headers['List-Unsubscribe-Post']).toEqual(['List-Unsubscribe=One-Click']);
+    expect(headers['List-Unsubscribe']?.[0]).toMatch(new RegExp(`^<${siloUrl}/p/descadastro/`));
+    await expect(page.getByText('Concluída', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('broadcast-funnel')).toContainText('Enviados1');
   });
 
   await test.step('o suporte do master entra no console com motivo e fica no registro do cliente', async () => {

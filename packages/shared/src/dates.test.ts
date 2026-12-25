@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, fixedClock, parseCalendarDate, startOfCalendarDay, toCalendarDate } from './dates.ts';
+import {
+  addDays,
+  daysBetween,
+  fixedClock,
+  isValidTimeZone,
+  parseCalendarDate,
+  startOfCalendarDay,
+  toCalendarDate,
+  zonedTimeToInstant,
+} from './dates.ts';
 
 describe('toCalendarDate', () => {
   it('usa o dia de São Paulo, não o de UTC', () => {
@@ -53,5 +62,20 @@ describe('startOfCalendarDay', () => {
     expect(startOfCalendarDay(new Date('2026-12-24T02:30:00Z')).toISOString()).toBe('2026-12-23T03:00:00.000Z');
     expect(startOfCalendarDay(new Date('2026-12-24T03:00:00Z')).toISOString()).toBe('2026-12-24T03:00:00.000Z');
     expect(startOfCalendarDay(new Date('2026-06-01T12:00:00Z'), 'UTC').toISOString()).toBe('2026-06-01T00:00:00.000Z');
+  });
+});
+
+describe('zonedTimeToInstant', () => {
+  it('converte a hora de parede do fuso escolhido', () => {
+    expect(zonedTimeToInstant('2026-12-24T09:00', 'America/Sao_Paulo').toISOString()).toBe('2026-12-24T12:00:00.000Z');
+    expect(zonedTimeToInstant('2026-12-24T09:00', 'America/Manaus').toISOString()).toBe('2026-12-24T13:00:00.000Z');
+    expect(zonedTimeToInstant('2026-07-01T09:00', 'Europe/Lisbon').toISOString()).toBe('2026-07-01T08:00:00.000Z');
+    expect(zonedTimeToInstant('2026-01-01T09:00', 'Europe/Lisbon').toISOString()).toBe('2026-01-01T09:00:00.000Z');
+  });
+
+  it('recusa formato inválido e reconhece fusos', () => {
+    expect(() => zonedTimeToInstant('24/12/2026 09:00', 'America/Sao_Paulo')).toThrow(RangeError);
+    expect(isValidTimeZone('America/Sao_Paulo')).toBe(true);
+    expect(isValidTimeZone('Marte/Olympus')).toBe(false);
   });
 });

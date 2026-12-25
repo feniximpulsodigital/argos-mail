@@ -116,25 +116,52 @@ export async function compileTemplate(source: TemplateSource): Promise<CompiledT
   return { subject: source.subject, preheader, html: result.html, text };
 }
 
+/** Template já interpretado: renderiza muitos destinatários sem reler o Liquid (campanhas). */
+export interface PreparedTemplate {
+  render(variables: Record<string, unknown>): Promise<RenderedMessage>;
+}
+
+/** Interpreta o Liquid das três partes uma vez. Lança `TemplateError` se alguma não compila. */
+export function prepareTemplate(compiled: CompiledTemplate): PreparedTemplate {
+  const issues: TemplateIssue[] = [];
+  const parse = (engine: Liquid, part: TemplateIssue['part'], source: string) => {
+    try {
+      return engine.parse(source);
+    } catch (error) {
+      issues.push(liquidIssue(part, error));
+      return [];
+    }
+  };
+  const subject = parse(plainEngine, 'subject', compiled.subject);
+  const html = parse(htmlEngine, 'html', compiled.html);
+  const text = parse(plainEngine, 'text', compiled.text);
+  if (issues.length > 0) throw new TemplateError(issues);
+  return {
+    async render(variables) {
+      const errors: TemplateIssue[] = [];
+      const run = async (engine: Liquid, part: TemplateIssue['part'], template: typeof subject) => {
+        try {
+          return (await engine.render(template, variables)) as string;
+        } catch (error) {
+          errors.push(liquidIssue(part, error));
+          return '';
+        }
+      };
+      const [s, h, t] = await Promise.all([
+        run(plainEngine, 'subject', subject),
+        run(htmlEngine, 'html', html),
+        run(plainEngine, 'text', text),
+      ]);
+      if (errors.length > 0) throw new TemplateError(errors);
+      return { subject: s.replace(/[\r\n]+/g, ' ').trim(), html: h, text: t };
+    },
+  };
+}
+
 /** Renderiza para um destinatário. Variáveis são dado: o HTML delas sai escapado no corpo. */
 export async function renderMessage(
   compiled: CompiledTemplate,
   variables: Record<string, unknown>,
 ): Promise<RenderedMessage> {
-  const issues: TemplateIssue[] = [];
-  const run = async (engine: Liquid, part: TemplateIssue['part'], source: string) => {
-    try {
-      return (await engine.parseAndRender(source, variables)) as string;
-    } catch (error) {
-      issues.push(liquidIssue(part, error));
-      return '';
-    }
-  };
-  const [subject, html, text] = await Promise.all([
-    run(plainEngine, 'subject', compiled.subject),
-    run(htmlEngine, 'html', compiled.html),
-    run(plainEngine, 'text', compiled.text),
-  ]);
-  if (issues.length > 0) throw new TemplateError(issues);
-  return { subject: subject.replace(/[\r\n]+/g, ' ').trim(), html, text };
+  return prepareTemplate(compiled).render(variables);
 }

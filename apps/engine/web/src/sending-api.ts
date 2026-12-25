@@ -167,3 +167,79 @@ export interface SendingHealth {
   checks: { id: string; level: HealthLevel; message: string }[];
   domains: { id: string; domain: string; status: DomainStatus; verified_at: string | null }[];
 }
+
+export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'canceled' | 'failed';
+export type AbMetric = 'open' | 'click' | 'manual';
+export type BroadcastUtm = Partial<Record<'source' | 'medium' | 'campaign' | 'content' | 'term', string>>;
+
+export interface Broadcast {
+  id: string;
+  name: string;
+  status: BroadcastStatus;
+  list_ids: string[];
+  sender_id: string;
+  utm: BroadcastUtm;
+  track_opens: boolean;
+  track_clicks: boolean;
+  variants: {
+    id: string;
+    label: string;
+    template_id: string;
+    template_version: number | null;
+    subject: string | null;
+  }[];
+  ab_test: { sample_percent: number; wait_hours: number; metric: AbMetric } | null;
+  ab_state: 'testing' | 'waiting' | 'decided' | null;
+  winner_variant_id: string | null;
+  test_ends_at: string | null;
+  scheduled_at: string | null;
+  timezone: string;
+  recipients_count: number | null;
+  started_at: string | null;
+  paused_at: string | null;
+  completed_at: string | null;
+  canceled_at: string | null;
+  failure_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FunnelCounts {
+  sent: number;
+  delivered: number;
+  opened: number;
+  clicked: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+}
+
+export interface BroadcastReport {
+  broadcast: Broadcast;
+  recipients: number;
+  queue: { pending: number; failed: number; skipped: number; canceled: number };
+  funnel: FunnelCounts;
+  variants: ({ id: string; label: string } & FunnelCounts)[];
+  links: { url: string; clicks: number; unique_clicks: number }[];
+}
+
+export type RecipientStage =
+  | 'sent'
+  | 'delivered'
+  | 'opened'
+  | 'clicked'
+  | 'bounced'
+  | 'complained'
+  | 'unsubscribed'
+  | 'failed'
+  | 'pending'
+  | 'skipped';
+
+export interface BroadcastRecipient {
+  contact_id: string | null;
+  email: string;
+  message_id: string | null;
+  status: string;
+  error: string | null;
+  at: string;
+}

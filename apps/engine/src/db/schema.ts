@@ -663,9 +663,15 @@ export const messages = pgTable(
     bouncedAt: timestamp({ withTimezone: true }),
     complainedAt: timestamp({ withTimezone: true }),
     failedAt: timestamp({ withTimezone: true }),
+    /** Campanha de origem (e a variante do teste A/B), para o relatório. */
+    broadcastId: uuid().references(() => broadcasts.id, { onDelete: 'set null' }),
+    variantId: uuid(),
+    /** Descadastro feito pelo link desta mensagem (atribuição no relatório). */
+    unsubscribedAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     uniqueIndex('messages_workspace_external_idx').on(table.workspaceId, table.externalId),
+    index('messages_broadcast_idx').on(table.broadcastId, table.variantId),
     uniqueIndex('messages_provider_idx').on(table.providerMessageId),
     index('messages_workspace_created_idx').on(table.workspaceId, table.createdAt),
     index('messages_contact_idx').on(table.contactId),
@@ -744,3 +750,124 @@ export const snsReceipts = pgTable('sns_receipts', {
   messageId: text().primaryKey(),
   receivedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Campanhas (seção 5.8)
+
+export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'paused' | 'completed' | 'canceled' | 'failed';
+
+export interface BroadcastUtm {
+  source?: string | undefined;
+  medium?: string | undefined;
+  campaign?: string | undefined;
+  content?: string | undefined;
+  term?: string | undefined;
+}
+
+export type AbMetric = 'open' | 'click' | 'manual';
+
+export interface BroadcastAbTest {
+  /** Percentual da audiência que recebe as variações (dividido igualmente entre elas). */
+  sample_percent: number;
+  wait_hours: number;
+  metric: AbMetric;
+}
+
+/** Teste A/B: enviando a amostra → esperando o resultado → vencedora escolhida (envia o restante). */
+export type AbState = 'testing' | 'waiting' | 'decided';
+
+export const broadcasts = pgTable(
+  'broadcasts',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text().notNull(),
+    status: text().$type<BroadcastStatus>().notNull().default('draft'),
+    listIds: uuid().array().notNull(),
+    senderId: uuid()
+      .notNull()
+      .references(() => senders.id, { onDelete: 'restrict' }),
+    utm: jsonb().$type<BroadcastUtm>().notNull().default({}),
+    trackOpens: boolean().notNull().default(true),
+    trackClicks: boolean().notNull().default(true),
+    abTest: jsonb().$type<BroadcastAbTest>(),
+    abState: text().$type<AbState>(),
+    winnerVariantId: uuid(),
+    testEndsAt: timestamp({ withTimezone: true }),
+    /** Instante do envio agendado; o fuso fica para mostrar ao cliente como ele escolheu. */
+    scheduledAt: timestamp({ withTimezone: true }),
+    timezone: text().notNull().default('America/Sao_Paulo'),
+    /** Destinatários calculados no início do envio (a audiência fica congelada). */
+    preparedAt: timestamp({ withTimezone: true }),
+    recipientsCount: integer(),
+    startedAt: timestamp({ withTimezone: true }),
+    pausedAt: timestamp({ withTimezone: true }),
+    completedAt: timestamp({ withTimezone: true }),
+    canceledAt: timestamp({ withTimezone: true }),
+    failureReason: text(),
+    createdByUserId: uuid(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('broadcasts_workspace_idx').on(table.workspaceId, table.createdAt),
+    index('broadcasts_scheduled_idx').on(table.status, table.scheduledAt),
+  ],
+);
+
+export const broadcastVariants = pgTable(
+  'broadcast_variants',
+  {
+    id: uuid().primaryKey(),
+    broadcastId: uuid()
+      .notNull()
+      .references(() => broadcasts.id, { onDelete: 'cascade' }),
+    /** A, B, C, D. */
+    label: text().notNull(),
+    position: smallint().notNull(),
+    templateId: uuid()
+      .notNull()
+      .references(() => templates.id, { onDelete: 'restrict' }),
+    /** Versão congelada no início do envio. */
+    templateVersion: integer(),
+    /** Assunto próprio da variação (vazio = o do template). */
+    subject: text(),
+  },
+  (table) => [uniqueIndex('broadcast_variants_position_idx').on(table.broadcastId, table.position)],
+);
+
+/**
+ * Destinatários: a fila durável da campanha. Cada linha sai uma vez; pausar e retomar só mexe no
+ * que ainda está `pending`.
+ */
+export type RecipientStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'skipped' | 'canceled';
+
+export const broadcastRecipients = pgTable(
+  'broadcast_recipients',
+  {
+    broadcastId: uuid()
+      .notNull()
+      .references(() => broadcasts.id, { onDelete: 'cascade' }),
+    contactId: uuid()
+      .notNull()
+      .references(() => contacts.id, { onDelete: 'cascade' }),
+    email: text().notNull(),
+    variantId: uuid(),
+    /** 0 = amostra do teste A/B; 1 = restante (ou todos, sem teste). */
+    phase: smallint().notNull().default(1),
+    status: text().$type<RecipientStatus>().notNull().default('pending'),
+    messageId: uuid(),
+    error: text(),
+    attempts: integer().notNull().default(0),
+    nextAttemptAt: timestamp({ withTimezone: true }),
+    claimedAt: timestamp({ withTimezone: true }),
+    failedAt: timestamp({ withTimezone: true }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.broadcastId, table.contactId] }),
+    index('broadcast_recipients_queue_idx').on(table.broadcastId, table.status, table.phase),
+  ],
+);

@@ -23,6 +23,7 @@ import { MasterClient, type MasterLink } from './silo/master-client.ts';
 
 const importJobSchema = z.object({ import_id: z.uuid() });
 const sendJobSchema = z.object({ message_id: z.uuid() });
+const broadcastJobSchema = z.object({ broadcast_id: z.uuid() });
 
 const config = loadConfig();
 const log = pino({ level: config.LOG_LEVEL, name: 'engine' });
@@ -140,6 +141,26 @@ if (runsWorkers) {
     if (result.checked > 0) log.info(result, 'verificação de domínios');
   });
   await queue.schedule(QUEUES.domainCheck, '*/5 * * * *');
+
+  // Campanhas: um lote por job; o próximo lote entra na fila assim que este termina.
+  await queue.work(
+    QUEUES.broadcastSend,
+    async (data) => {
+      const { broadcast_id: broadcastId } = broadcastJobSchema.parse(data);
+      const outcome = await services.broadcasts.sendChunk(broadcastId);
+      if (outcome === 'more') await queue.send(QUEUES.broadcastSend, { broadcast_id: broadcastId });
+      if (outcome === 'done') log.info({ broadcastId }, 'campanha concluída');
+    },
+    { concurrency: config.SEND_CONCURRENCY_MARKETING },
+  );
+  await queue.work(QUEUES.broadcastAbDecide, async (data) => {
+    await services.broadcasts.decideAb(broadcastJobSchema.parse(data).broadcast_id);
+  });
+  await queue.work(QUEUES.broadcastScheduler, async () => {
+    const started = await services.broadcasts.startDue();
+    if (started > 0) log.info({ started }, 'campanhas agendadas iniciadas');
+  });
+  await queue.schedule(QUEUES.broadcastScheduler, '* * * * *');
 }
 
 if (publicApp) await publicApp.listen({ host: config.HOST, port: config.PORT });

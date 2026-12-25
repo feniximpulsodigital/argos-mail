@@ -8,14 +8,14 @@
 import type { Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
 import { generateToken, hashToken, problems, type CaptchaVerifier } from '@argos/server-kit';
-import { and, asc, eq, gt, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordAudit } from '../access/audit.ts';
 import type { PublicActor } from '../access/permissions.ts';
 import { blankToNull, emailInput, type ContactRow, type ContactsService } from '../contacts/service.ts';
 import type { Suppressions } from '../contacts/suppression.ts';
 import type { Database } from '../db/client.ts';
-import { contacts, lists, subscriptions, workspaces } from '../db/schema.ts';
+import { contacts, lists, messages, subscriptions, workspaces } from '../db/schema.ts';
 import type { SiloKeys } from '../security/keys.ts';
 import type { UsageService } from '../usage/service.ts';
 import { CONFIRM_RESEND_MINUTES, CONFIRM_TTL_DAYS, type ListsService } from './service.ts';
@@ -51,6 +51,8 @@ export interface PreferenceLink {
   workspaceId: string;
   contactId: string;
   listId: string | null;
+  /** Mensagem de onde veio o link (atribui o descadastro à campanha no relatório). */
+  messageId?: string | null;
 }
 
 function publicActor(workspaceId: string, label: string, ip: string | null): PublicActor {
@@ -72,6 +74,7 @@ export class PublicSubscriptionService {
       w: link.workspaceId,
       c: link.contactId,
       ...(link.listId ? { l: link.listId } : {}),
+      ...(link.messageId ? { m: link.messageId } : {}),
     });
   }
 
@@ -93,7 +96,7 @@ export class PublicSubscriptionService {
       .from(contacts)
       .where(and(eq(contacts.id, contactId), eq(contacts.workspaceId, workspaceId)));
     if (!contact) throw problems.notFound('Este contato não existe mais.');
-    return { link: { workspaceId, contactId, listId: payload['l'] ?? null }, contact };
+    return { link: { workspaceId, contactId, listId: payload['l'] ?? null, messageId: payload['m'] ?? null }, contact };
   }
 
   // --- Formulário de inscrição ---------------------------------------------------------------
@@ -379,6 +382,18 @@ export class PublicSubscriptionService {
       if (link.listId && active.length === 0) {
         // Já tinha saído ou nunca esteve: a memória de supressão garante que não volta sozinho.
         await this.#deps.suppressions.record(tx, link.workspaceId, contact.email, link.listId, 'unsubscribed');
+      }
+      if (link.messageId && active.length > 0) {
+        await tx
+          .update(messages)
+          .set({ unsubscribedAt: this.#deps.clock.now() })
+          .where(
+            and(
+              eq(messages.id, link.messageId),
+              eq(messages.workspaceId, link.workspaceId),
+              isNull(messages.unsubscribedAt),
+            ),
+          );
       }
       await recordAudit(tx, actor, {
         action: 'subscriptions.unsubscribed',

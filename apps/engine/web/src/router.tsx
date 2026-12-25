@@ -12,6 +12,7 @@ import { ImportsPage } from './pages/imports.tsx';
 import { ListDetailPage, ListsPage } from './pages/lists.tsx';
 import { MePage } from './pages/me.tsx';
 import { MembersPage } from './pages/members.tsx';
+import { BroadcastPage, BroadcastsPage } from './pages/broadcasts.tsx';
 import { DomainsPage } from './pages/domains.tsx';
 import { MessageDetailPage, MessagesPage } from './pages/messages.tsx';
 import { SendersPage } from './pages/senders.tsx';
@@ -57,6 +58,12 @@ const workspacesRoute = createRoute({ getParentRoute: () => appRoute, path: '/wo
 const membersRoute = createRoute({ getParentRoute: () => appRoute, path: '/members', component: MembersPage });
 const planRoute = createRoute({ getParentRoute: () => appRoute, path: '/plano', component: PlanPage });
 const meRoute = createRoute({ getParentRoute: () => appRoute, path: '/me', component: MePage });
+const broadcastsRoute = createRoute({ getParentRoute: () => appRoute, path: '/broadcasts', component: BroadcastsPage });
+const broadcastRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/broadcasts/$broadcastId',
+  component: BroadcastPage,
+});
 const domainsRoute = createRoute({ getParentRoute: () => appRoute, path: '/domains', component: DomainsPage });
 const sendersRoute = createRoute({ getParentRoute: () => appRoute, path: '/senders', component: SendersPage });
 const templatesRoute = createRoute({ getParentRoute: () => appRoute, path: '/templates', component: TemplatesPage });
@@ -100,6 +107,8 @@ const routeTree = rootRoute.addChildren([
     membersRoute,
     planRoute,
     meRoute,
+    broadcastsRoute,
+    broadcastRoute,
     domainsRoute,
     sendersRoute,
     templatesRoute,

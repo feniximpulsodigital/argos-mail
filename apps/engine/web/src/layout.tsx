@@ -34,6 +34,7 @@ type NavPath =
   | '/members'
   | '/plano'
   | '/me'
+  | '/broadcasts'
   | '/domains'
   | '/senders'
   | '/templates'
@@ -62,6 +63,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'nav.groupSending',
     items: [
+      { to: '/broadcasts', key: 'nav.broadcasts', permission: 'broadcasts.read' },
       { to: '/templates', key: 'nav.templates', permission: 'templates.read' },
       { to: '/transactional', key: 'nav.transactional', permission: 'transactional.read' },
       { to: '/messages', key: 'nav.messages', permission: 'analytics.read' },

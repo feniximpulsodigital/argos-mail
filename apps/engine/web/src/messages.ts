@@ -1,3 +1,4 @@
+import { broadcastMessages } from './messages-broadcasts.ts';
 import { sendingMessages } from './messages-sending.ts';
 
 export const messages = {
@@ -35,6 +36,7 @@ export const messages = {
         me: 'Minha conta',
         logout: 'Sair',
         groupSending: 'Envio',
+        broadcasts: 'Campanhas',
         domains: 'Domínios',
         senders: 'Remetentes',
         templates: 'Templates',
@@ -456,6 +458,7 @@ export const messages = {
         dataExportHint: 'Arquivo JSON com contatos, listas, inscrições e consentimentos (LGPD).',
       },
       ...sendingMessages,
+      ...broadcastMessages,
     },
   },
 } as const;

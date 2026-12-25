@@ -19,6 +19,16 @@ import { warmupDailyCap, type CircuitBreaker, type PriorityRateLimiter } from '.
 
 export const MAX_SEND_ATTEMPTS = 6;
 
+/** Quantos emails de marketing deste domínio já saíram hoje (aquecimento). */
+export async function marketingSentToday(db: Database, clock: Clock, domain: string): Promise<number> {
+  const start = startOfCalendarDay(clock.now());
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(messages)
+    .where(and(eq(messages.stream, 'marketing'), like(messages.fromEmail, `%@${domain}`), gte(messages.sentAt, start)));
+  return row?.n ?? 0;
+}
+
 export interface SendingRuntime {
   /** Nulo = nenhum provedor configurado (a API responde 400 antes de enfileirar). */
   adapter: SendingAdapter | null;
@@ -53,7 +63,7 @@ export class Dispatcher {
   }
 
   /** A taxa por cliente vem do master (limites do plano); relida a cada 30 s. */
-  async #refreshRate(): Promise<void> {
+  async refreshRate(): Promise<void> {
     const now = Date.now();
     if (now - this.#rateCheckedAt < 30_000) return;
     this.#rateCheckedAt = now;
@@ -82,16 +92,8 @@ export class Dispatcher {
     return 'deferred';
   }
 
-  /** Quantos emails de marketing deste domínio já saíram hoje (aquecimento). */
-  async #marketingSentToday(domain: string): Promise<number> {
-    const start = startOfCalendarDay(this.#deps.clock.now());
-    const [row] = await this.#deps.db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(messages)
-      .where(
-        and(eq(messages.stream, 'marketing'), like(messages.fromEmail, `%@${domain}`), gte(messages.sentAt, start)),
-      );
-    return row?.n ?? 0;
+  #marketingSentToday(domain: string): Promise<number> {
+    return marketingSentToday(this.#deps.db, this.#deps.clock, domain);
   }
 
   async dispatch(messageId: string): Promise<DispatchOutcome> {
@@ -135,7 +137,7 @@ export class Dispatcher {
     if (!this.#deps.breaker.allow()) {
       throw new RetryableSendFailure('Envio pausado por falhas seguidas do provedor (circuit breaker).');
     }
-    await this.#refreshRate();
+    await this.refreshRate();
     await this.#deps.limiter.acquire(message.stream === 'marketing' ? 'marketing' : 'transactional');
 
     return db.transaction(async (tx) => {

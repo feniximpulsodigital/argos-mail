@@ -11,6 +11,10 @@ export const QUEUES = {
   sendTransactional: 'send-transactional',
   sendMarketing: 'send-marketing',
   domainCheck: 'domain-check',
+  /** Campanhas: um job por lote; o agendador acorda as campanhas agendadas. */
+  broadcastSend: 'broadcast-send',
+  broadcastAbDecide: 'broadcast-ab-decide',
+  broadcastScheduler: 'broadcast-scheduler',
 } as const;
 
 /** Retentativa com backoff nas filas de envio; o "enviado" só conta o que o provedor aceitou. */
@@ -20,6 +24,9 @@ const QUEUE_OPTIONS: Partial<
   'send-transactional': { retryLimit: 6, retryDelay: 5, retryBackoff: true, expireInSeconds: 300 },
   'send-marketing': { retryLimit: 6, retryDelay: 30, retryBackoff: true, expireInSeconds: 900 },
   'domain-check': { retryLimit: 0, retryDelay: 0, expireInSeconds: 600 },
+  'broadcast-send': { retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 1800 },
+  'broadcast-ab-decide': { retryLimit: 3, retryDelay: 60, expireInSeconds: 600 },
+  'broadcast-scheduler': { retryLimit: 0, retryDelay: 0, expireInSeconds: 120 },
 };
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

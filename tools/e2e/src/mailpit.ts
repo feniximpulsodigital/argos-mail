@@ -6,6 +6,7 @@ interface SearchResult {
 }
 
 interface Message {
+  ID: string;
   Subject: string;
   Text: string;
   HTML: string;
@@ -32,4 +33,11 @@ export async function waitForEmail(
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error(`nenhum email para ${to} chegou ao Mailpit em ${String(timeoutMs / 1000)} s`);
+}
+
+/** Cabeçalhos de uma mensagem (nome → valores), como o Mailpit recebeu. */
+export async function emailHeaders(id: string): Promise<Record<string, string[]>> {
+  const response = await fetch(`${MAILPIT_URL}/api/v1/message/${id}/headers`);
+  if (!response.ok) throw new Error(`Mailpit respondeu ${String(response.status)} ao ler os cabeçalhos`);
+  return (await response.json()) as Record<string, string[]>;
 }

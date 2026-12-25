@@ -178,6 +178,10 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
   };
   queue.on(QUEUES.sendTransactional, dispatch);
   queue.on(QUEUES.sendMarketing, dispatch);
+  // Campanhas: os testes conduzem os lotes (`sendChunk`); a decisão do A/B roda pelos jobs adiados.
+  queue.on(QUEUES.broadcastAbDecide, (data) =>
+    services.broadcasts.decideAb((data as { broadcast_id: string }).broadcast_id),
+  );
 
   const internal = buildInternalApp({
     version: 'test',
