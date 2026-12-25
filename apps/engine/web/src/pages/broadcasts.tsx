@@ -721,7 +721,9 @@ function Recipients({ broadcastId }: { broadcastId: string }) {
 
 function ReportPanel({ broadcast }: { broadcast: Broadcast }) {
   const { t } = useTranslation();
-  const key = useWorkspaceKey('broadcast-report', broadcast.id);
+  // O estado entra na chave: ao terminar o envio, o relatório é buscado de novo (senão ficaria o da
+  // última consulta durante o envio).
+  const key = useWorkspaceKey('broadcast-report', broadcast.id, broadcast.status);
   const live = broadcast.status === 'sending';
   const report = useQuery({
     queryKey: key,

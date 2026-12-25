@@ -275,6 +275,37 @@ describe('campanha', () => {
     );
   });
 
+  it('cada email da campanha gera o webhook email.sent na mesma transação do envio', async () => {
+    const hook = await owner.request({
+      method: 'POST',
+      url: '/v1/webhook-endpoints',
+      payload: { url: 'http://127.0.0.1:9/campanhas', events: ['email.sent'] },
+    });
+    expect(hook.statusCode, hook.body).toBe(201);
+    const listId = await createList('Com webhook');
+    await addContacts(listId, [
+      { email: 'hook-eva@cliente.test', first_name: 'Eva' },
+      { email: 'hook-ian@cliente.test', first_name: 'Ian' },
+    ]);
+    const broadcast = await createBroadcast({
+      name: 'Com webhook',
+      list_ids: [listId],
+      variants: [{ template_id: templateId }],
+    });
+    await json(await setState(broadcast.id, { status: 'sending' }), 200);
+    await drain(broadcast.id);
+    const rows = await h.pool.query<{ type: string; to: string; broadcast: string }>(
+      `SELECT event_type AS type, payload->'data'->'message'->>'to' AS to,
+              payload->'data'->'message'->>'broadcast_id' AS broadcast
+         FROM webhook_deliveries ORDER BY 2`,
+    );
+    expect(rows.rows).toEqual([
+      { type: 'email.sent', to: 'hook-eva@cliente.test', broadcast: broadcast.id },
+      { type: 'email.sent', to: 'hook-ian@cliente.test', broadcast: broadcast.id },
+    ]);
+    await owner.request({ method: 'DELETE', url: `/v1/webhook-endpoints/${hook.json<{ id: string }>().id}` });
+  });
+
   it('agenda pela hora local do fuso escolhido e começa sozinha na hora', async () => {
     const listId = await createList('Agendada');
     await addContacts(listId, [{ email: 'eva@cliente.test', first_name: 'Eva' }]);

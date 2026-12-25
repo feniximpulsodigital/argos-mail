@@ -256,22 +256,60 @@ export async function emitMessageEvent(
         contactId: row.contactId,
         listId: null,
         data: {
-          message: {
-            id: row.id,
-            stream: row.stream,
-            to: row.toEmail,
-            subject: row.subject,
-            contact_id: row.contactId,
-            broadcast_id: row.broadcastId,
-            template_id: row.templateId,
-            external_id: row.externalId,
-            metadata: row.metadata,
-          },
+          message: messagePayload(row),
           ...(kind === 'rendering_failure' ? { reason: 'rendering_failure' } : {}),
           ...(data ?? {}),
         },
       },
     ],
+    at,
+  );
+}
+
+function messagePayload(row: typeof messages.$inferSelect) {
+  return {
+    id: row.id,
+    stream: row.stream,
+    to: row.toEmail,
+    subject: row.subject,
+    contact_id: row.contactId,
+    broadcast_id: row.broadcastId,
+    template_id: row.templateId,
+    external_id: row.externalId,
+    metadata: row.metadata,
+  };
+}
+
+/** `email.sent` de um lote de mensagens gravado de uma vez (envio de campanha). */
+export async function emitMessagesSent(
+  executor: DbExecutor,
+  workspaceId: string,
+  sent: { id: string; providerMessageId: string | null }[],
+  at: Date,
+): Promise<number> {
+  if (sent.length === 0) return 0;
+  const endpoints = await interested(executor, workspaceId, MESSAGE_EVENT_TYPES.sent);
+  if (endpoints.length === 0) return 0;
+  const rows = await executor
+    .select()
+    .from(messages)
+    .where(
+      inArray(
+        messages.id,
+        sent.map((s) => s.id),
+      ),
+    );
+  const provider = new Map(sent.map((s) => [s.id, s.providerMessageId]));
+  return enqueue(
+    executor,
+    workspaceId,
+    MESSAGE_EVENT_TYPES.sent,
+    endpoints,
+    rows.map((row) => ({
+      contactId: row.contactId,
+      listId: null,
+      data: { message: messagePayload(row), provider_message_id: provider.get(row.id) ?? null },
+    })),
     at,
   );
 }

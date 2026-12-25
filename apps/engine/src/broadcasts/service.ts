@@ -6,6 +6,7 @@
  * Teste A/B: a amostra (fase 0) é dividida entre as variações; depois da espera, a vencedora
  * (por abertura, clique ou escolha manual) vai para o restante (fase 1).
  */
+import { emitMessagesSent } from '../webhooks/outbox.ts';
 import { prepareTemplate, SendError, TemplateError, type PreparedTemplate } from '@argos/email';
 import { isValidTimeZone, startOfCalendarDay, zonedTimeToInstant, type Clock } from '@argos/shared/dates';
 import { uuidv7 } from '@argos/shared/ids';
@@ -1079,8 +1080,11 @@ export class BroadcastsService {
    */
   async #flush(row: BroadcastRow, from: FromIdentity, outcomes: Outcome[], sent: SentRecord[]): Promise<void> {
     if (outcomes.length === 0) return;
-    const now = this.#deps.clock.now().toISOString();
-    await this.#deps.db.execute(sql`
+    const at = this.#deps.clock.now();
+    const now = at.toISOString();
+    // Mensagens, eventos e os webhooks `email.sent` entram juntos (mesma transação da saída).
+    await this.#deps.db.transaction(async (tx) => {
+      await tx.execute(sql`
       WITH sent AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(sent)}::jsonb) AS s(
           id uuid, contact_id uuid, variant_id uuid, template_id uuid, template_version int, to_email text,
@@ -1122,6 +1126,13 @@ export class BroadcastsService {
         contact_id uuid, status text, message_id uuid, error text, attempts int,
         next_attempt_at timestamptz, failed_at timestamptz)
       WHERE r.broadcast_id = ${row.id}::uuid AND r.contact_id = v.contact_id`);
+      await emitMessagesSent(
+        tx,
+        row.workspaceId,
+        sent.map((s) => ({ id: s.id, providerMessageId: s.provider_message_id })),
+        at,
+      );
+    });
     if (sent.length > 0) await this.#deps.usage.recordSending({ sent: sent.length });
   }
 
