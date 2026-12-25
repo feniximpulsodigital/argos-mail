@@ -1052,3 +1052,167 @@ export const journeySteps = pgTable(
   ],
 );
 
+// ---------------------------------------------------------------------------------------------
+// IA (seção 5.15): configuração por workspace, confirmações em duas etapas, conversas do
+// assistente, registro de uso e o servidor de autorização OAuth do MCP.
+
+/** IA por workspace: pode ser desligada (LGPD) e guarda a chave própria do cliente (BYOK), cifrada. */
+export const aiSettings = pgTable('ai_settings', {
+  workspaceId: uuid()
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  enabled: boolean().notNull().default(true),
+  /** `anthropic`, `openai`, `gemini` ou `openai_compatible`; nulo = sem chave cadastrada. */
+  provider: text(),
+  model: text(),
+  apiKeyEnc: text(),
+  /** Últimos caracteres da chave, para reconhecer no console. */
+  apiKeyHint: text(),
+  /** URL base de provedor compatível com OpenAI (validada contra SSRF). */
+  baseUrl: text(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Ação sensível preparada pela IA e à espera de confirmação: token de uso único (só o hash fica
+ * aqui), curta validade, presa à ação, aos dados e a quem preparou.
+ */
+export const aiConfirmations = pgTable(
+  'ai_confirmations',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    action: text().notNull(),
+    input: jsonb().$type<Record<string, unknown>>().notNull(),
+    summary: text().notNull(),
+    tokenHash: text().notNull().unique(),
+    actorKind: text().notNull(),
+    actorId: uuid().notNull(),
+    channel: text().notNull(),
+    conversationId: uuid(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    result: jsonb().$type<Record<string, unknown>>(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_confirmations_workspace_idx').on(table.workspaceId, table.createdAt)],
+);
+
+export const aiConversations = pgTable(
+  'ai_conversations',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    title: text().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_conversations_user_idx').on(table.workspaceId, table.userId, table.updatedAt)],
+);
+
+/**
+ * Mensagens do assistente. `content` é o formato neutro (texto, chamadas e resultados de
+ * ferramentas, cartões de confirmação); `native` guarda a resposta do provedor como veio, para
+ * reenviar sem alteração (blocos de raciocínio da Claude, itens da OpenAI, passos do Gemini).
+ */
+export const aiMessages = pgTable(
+  'ai_messages',
+  {
+    id: uuid().primaryKey(),
+    conversationId: uuid()
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    role: text().notNull(),
+    content: jsonb().$type<unknown[]>().notNull(),
+    native: jsonb().$type<unknown>(),
+    provider: text(),
+    model: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_messages_conversation_idx').on(table.conversationId, table.id)],
+);
+
+/** Uma linha por chamada ao provedor ou ferramenta do MCP: tokens (custo) e acompanhamento de abuso. */
+export const aiCalls = pgTable(
+  'ai_calls',
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    channel: text().notNull(),
+    provider: text(),
+    model: text(),
+    tool: text(),
+    client: text(),
+    inputTokens: integer().notNull().default(0),
+    outputTokens: integer().notNull().default(0),
+    cacheReadTokens: integer().notNull().default(0),
+    cacheWriteTokens: integer().notNull().default(0),
+    ok: boolean().notNull().default(true),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('ai_calls_workspace_idx').on(table.workspaceId, table.createdAt)],
+);
+
+/** Clientes OAuth do MCP: registro dinâmico (RFC 7591) ou documento de metadados (client_id = URL). */
+export const oauthClients = pgTable('oauth_clients', {
+  id: uuid().primaryKey(),
+  clientId: text().notNull().unique(),
+  name: text().notNull(),
+  redirectUris: text().array().notNull(),
+  /** Preenchido quando o client_id é a URL de um documento de metadados. */
+  metadataUrl: text(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  refreshedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+});
+
+export const oauthCodes = pgTable('oauth_codes', {
+  codeHash: text().primaryKey(),
+  clientId: text().notNull(),
+  userId: uuid()
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  workspaceId: uuid()
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  permissions: text().array().notNull(),
+  redirectUri: text().notNull(),
+  codeChallenge: text().notNull(),
+  resource: text().notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  usedAt: timestamp({ withTimezone: true }),
+});
+
+/** Acesso concedido a um cliente de IA: token de acesso curto e refresh com rotação (só hashes). */
+export const oauthGrants = pgTable(
+  'oauth_grants',
+  {
+    id: uuid().primaryKey(),
+    clientId: text().notNull(),
+    clientName: text().notNull(),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    permissions: text().array().notNull(),
+    resource: text().notNull(),
+    accessHash: text().notNull().unique(),
+    accessExpiresAt: timestamp({ withTimezone: true }).notNull(),
+    refreshHash: text().notNull().unique(),
+    refreshExpiresAt: timestamp({ withTimezone: true }).notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp({ withTimezone: true }),
+    revokedAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [index('oauth_grants_user_idx').on(table.userId, table.workspaceId)],
+);

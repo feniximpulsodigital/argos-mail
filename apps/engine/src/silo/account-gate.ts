@@ -35,6 +35,7 @@ export function registerAccountGate(app: FastifyInstance, gate: AccountGate): vo
     const path = request.url.split('?', 1)[0] ?? '';
     const guarded =
       (path.startsWith('/v1/') && !(request.method === 'GET' && CONTACT_EXPORT.test(path))) ||
+      path === '/mcp' ||
       (path.startsWith('/console-api/') && !OPEN_WHEN_SUSPENDED.has(path));
     if (!guarded) return;
     if (await gate.suspension()) throw problems.paymentRequired(SUSPENDED_DETAIL);

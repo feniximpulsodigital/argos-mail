@@ -2,7 +2,7 @@
  * Banco do Painel Master (ADR-0003, ADR-0007). Valores em dinheiro são centavos inteiros (ADR-0013);
  * segredos ficam cifrados com a SecretBox (colunas `*_enc`, ADR-0012).
  */
-import type { PlanFeatures, PlanLimits } from '@argos/shared/internal-api';
+import type { AiProviderId, PlanFeatures, PlanLimits } from '@argos/shared/internal-api';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -274,6 +274,8 @@ export const tenants = pgTable(
     /** Lembretes de carrinho abandonado já enviados (1 h, 24 h). */
     cartRemindersSent: integer().notNull().default(0),
     lastDunningReminderAt: timestamp({ withTimezone: true }),
+    /** IA bloqueada só para este cliente (MCP e assistente), além da chave geral e do plano. */
+    aiBlocked: boolean().notNull().default(false),
     createdByUserId: uuid(),
     createdAt: createdAt(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -299,6 +301,7 @@ export const tenantEvents = pgTable(
         | 'billing'
         | 'support'
         | 'sending'
+        | 'ai'
       >()
       .notNull(),
     fromStatus: tenantStatus(),
@@ -479,6 +482,25 @@ export const DEFAULT_COST_SETTINGS: CostSettings = {
   tax_bp: 0,
 };
 
+/**
+ * IA (seção 5.15): chave geral da plataforma e catálogo de provedores do assistente (habilitado e
+ * modelo sugerido de cada um). Vai para os silos junto com os limites do plano.
+ */
+export interface AiPlatformSettings {
+  enabled: boolean;
+  providers: { id: AiProviderId; enabled: boolean; suggested_model: string | null }[];
+}
+
+export const DEFAULT_AI_SETTINGS: AiPlatformSettings = {
+  enabled: true,
+  providers: [
+    { id: 'anthropic', enabled: true, suggested_model: 'claude-opus-5-5' },
+    { id: 'openai', enabled: true, suggested_model: null },
+    { id: 'gemini', enabled: true, suggested_model: null },
+    { id: 'openai_compatible', enabled: true, suggested_model: null },
+  ],
+};
+
 /** Configuração da plataforma (linha única). */
 export const platformSettings = pgTable(
   'platform_settings',
@@ -491,6 +513,7 @@ export const platformSettings = pgTable(
     fiscal: jsonb().$type<FiscalSettings>(),
     billing: jsonb().$type<BillingSettings>().notNull().default(DEFAULT_BILLING_SETTINGS),
     costs: jsonb().$type<CostSettings>().notNull().default(DEFAULT_COST_SETTINGS),
+    ai: jsonb().$type<AiPlatformSettings>().notNull().default(DEFAULT_AI_SETTINGS),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   () => [check('platform_settings_singleton', sql`id = 1`)],

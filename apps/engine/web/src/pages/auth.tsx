@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from
 import { useTranslation } from 'react-i18next';
 import { api, sessionQuery, type IssuedSession } from '../api.ts';
 import { ErrorAlert, problemMessage } from '../components.tsx';
+import { takeReturnTo } from '../ai-api.ts';
 
 export function AuthShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
@@ -31,6 +32,12 @@ function useEnterConsole() {
   return async () => {
     queryClient.removeQueries({ queryKey: ['session'] });
     window.history.replaceState(null, '', window.location.pathname);
+    // Veio do consentimento de uma IA (OAuth): volta para lá.
+    const back = takeReturnTo();
+    if (back) {
+      window.location.assign(back);
+      return;
+    }
     await navigate({ to: '/' });
   };
 }
@@ -177,8 +184,11 @@ export function LoginPage() {
 
   useEffect(() => {
     if (!existing.data) return;
-    if (existing.data.stage === 'active') void navigate({ to: '/' });
-    else setStep(existing.data.totp_enabled ? 'totp_verify' : 'totp_setup');
+    if (existing.data.stage === 'active') {
+      const back = takeReturnTo();
+      if (back) window.location.assign(back);
+      else void navigate({ to: '/' });
+    } else setStep(existing.data.totp_enabled ? 'totp_verify' : 'totp_setup');
   }, [existing.data, navigate]);
 
   const after = async (issued: IssuedSession) => {

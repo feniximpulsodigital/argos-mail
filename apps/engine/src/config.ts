@@ -77,6 +77,11 @@ const envSchema = z.object({
    * Em produção fica desligado (proteção SSRF, ADR-0012).
    */
   OUTBOUND_ALLOW_PRIVATE_NETWORKS: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).default(false),
+  /**
+   * URL base de IA em rede privada (Ollama na mesma máquina, provedor compatível com OpenAI): só com
+   * liberação explícita do dono da plataforma. Desligado, a URL passa pela proteção SSRF.
+   */
+  AI_ALLOW_PRIVATE_BASE_URL: z.stringbool({ truthy: ['true', '1'], falsy: ['false', '0', ''] }).default(false),
 });
 
 export type EngineConfig = z.infer<typeof envSchema> & { COOKIE_SECURE: boolean };

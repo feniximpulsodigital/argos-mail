@@ -50,6 +50,13 @@
       "when": 1798152211030,
       "tag": "0006_sending_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798225107892,
+      "tag": "0007_ai",
+      "breakpoints": true
     }
   ]
 }

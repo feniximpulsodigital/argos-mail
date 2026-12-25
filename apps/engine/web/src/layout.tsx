@@ -19,6 +19,7 @@ import {
   storeWorkspace,
   type ConsoleContextValue,
 } from './console-context.tsx';
+import { AssistantLauncher } from './assistant.tsx';
 import { formatBRL, formatDate } from './format.ts';
 import { AuthShell, TotpSetup } from './pages/auth.tsx';
 
@@ -42,7 +43,8 @@ type NavPath =
   | '/messages'
   | '/sending-health'
   | '/segments'
-  | '/automations';
+  | '/automations'
+  | '/ai';
 
 interface NavItem {
   to: NavPath;
@@ -79,6 +81,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'nav.groupWorkspace',
     items: [
+      { to: '/ai', key: 'nav.ai', permission: 'settings.read' },
       { to: '/api-keys', key: 'nav.apiKeys', permission: 'settings.write' },
       { to: '/audit-log', key: 'nav.auditLog', permission: 'settings.read' },
     ],
@@ -361,6 +364,7 @@ export function Layout() {
           </div>
         </main>
       </div>
+      {workspace && <AssistantLauncher />}
     </ConsoleContext.Provider>
   );
 }

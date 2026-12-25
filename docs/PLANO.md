@@ -504,11 +504,43 @@ Tarefas:
 
 Critérios de aceite:
 
-- [ ] Testes provam que **nenhuma ação sensível executa sem `confirm`**, que um token de confirmação não é
+- [x] Testes provam que **nenhuma ação sensível executa sem `confirm`**, que um token de confirmação não é
       reutilizável nem vale para outra ação, e que a IA nunca excede as permissões do usuário/chave.
-- [ ] Teste de injeção: conteúdo de contato com instruções maliciosas não muda o comportamento das ferramentas.
+- [x] Teste de injeção: conteúdo de contato com instruções maliciosas não muda o comportamento das ferramentas.
 - [ ] MCP testado de verdade com claude.ai, ChatGPT e Claude Code (roteiro e resultado registrados).
-- [ ] Nenhuma ferramenta devolve segredo (teste sobre todas as saídas).
+      **Pendente:** exige silo com URL pública e HTTPS (homologação da Fase 10). O fluxo OAuth e o
+      transporte estão cobertos por testes de integração.
+- [x] Nenhuma ferramenta devolve segredo (teste sobre todas as saídas).
+
+### Resultado da Fase 8
+
+- **Prova:** dois arquivos de teste no engine e um bloco no master.
+  - `ai/ai.int.test.ts` (21 testes, PostgreSQL real, provedor roteirizado) cobre:
+    - cartão de confirmação: nada executa antes do clique, o modelo nunca vê o token, o cartão não é
+      reutilizável, quem recusa encerra a ação e outra pessoa não confirma;
+    - injeção: contato com instruções maliciosas faz o modelo tentar `confirm_action`, que não existe
+      no assistente, e nada é executado;
+    - limite de permissões (membro só leitura);
+    - MCP com chave: 401 com `resource_metadata`, `Origin` recusado, lista filtrada, token preso à ação,
+      à credencial e ao canal, uso único, cliente legado com `initialize`;
+    - OAuth completo: DCR, PKCE, escopo limitando até o owner, refresh com rotação, revogação,
+      expiração de 1 h;
+    - IA desligada no workspace;
+    - nenhuma ferramenta de leitura devolve segredo.
+  - `ai/ai.test.ts` cobre o sanitizador de schema para o modo estrito, os redirecionamentos OAuth e o
+    formato do pedido à Claude (fetch simulado).
+  - O master testa a chave geral e o bloqueio por cliente chegando ao silo, e o alerta de pico de consumo.
+- **MCP** (`/mcp`, revisão 2026-07-28 mais clientes legados, SDK oficial v2): servidor de autorização
+  próprio (`/oauth/*`, `/.well-known/*`) e tela de consentimento no console.
+- **Ferramentas:**
+  - 15 de leitura;
+  - 8 de escrita, que só criam rascunhos;
+  - 5 ações sensíveis com `prepare_*` mais confirmação: `confirm_action` no MCP, cartão no assistente.
+- **Assistente:** Claude, OpenAI, Gemini e compatível com OpenAI, com a chave do cliente cifrada. Os
+  modelos vêm da API de cada provedor. O painel funciona em todas as telas e manda o contexto da tela.
+- **Master:** chave geral, catálogo de provedores com modelo sugerido (Claude `claude-opus-5-5`), bloqueio
+  por cliente, uso de 30 dias e alerta `ai_usage_spike`.
+- **Detalhes e fontes:** [docs/integracoes/ia.md](integracoes/ia.md).
 
 ## Fase 9 — Engine: ecossistema
 

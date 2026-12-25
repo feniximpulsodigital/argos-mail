@@ -4,6 +4,7 @@ import { useState, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api, type PlatformSettings } from '../api.ts';
 import { centsToInput, ErrorAlert, PageHeader, parseReais, Section } from '../components.tsx';
+import { AiSettingsSection } from './ai.tsx';
 
 const settingsQuery = { queryKey: ['settings'], queryFn: () => api.request<PlatformSettings>('GET', '/api/settings') };
 
@@ -425,6 +426,7 @@ export function SettingsPage() {
           <RulesSection settings={query.data} />
           <FiscalSection settings={query.data} />
           <CostsSection settings={query.data} />
+          <AiSettingsSection />
         </div>
       )}
     </>

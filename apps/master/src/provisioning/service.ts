@@ -28,6 +28,7 @@ import type { ServersService } from '../servers/service.ts';
 import type { TenantsService } from '../tenants/service.ts';
 import type { AwsProvisioner, SiloCredentials } from './aws.ts';
 import { PROVISION_STEPS, type ProvisionStep } from './steps.ts';
+import { aiPolicyFor, type TenantAiPolicy } from '../ai/service.ts';
 
 export type RunRow = typeof provisioningRuns.$inferSelect;
 export type StepRow = typeof provisioningSteps.$inferSelect;
@@ -80,11 +81,13 @@ interface StepContext {
   outputs: Partial<Record<ProvisionStep, Record<string, unknown>>>;
 }
 
-export function limitsBodyFor(plan: PlanRow): LimitsBody {
+/** Limites do plano + política de IA (chave geral da plataforma e bloqueio do cliente). */
+export function limitsBodyFor(plan: PlanRow, ai: TenantAiPolicy): LimitsBody {
   return {
     plan: { id: plan.id, name: plan.name },
     limits: plan.limits,
-    features: plan.features,
+    features: { ...plan.features, ai_enabled: plan.features.ai_enabled && ai.enabled },
+    ai: ai.policy,
     overage_enabled: plan.overage.enabled,
     sending_rate_per_second: plan.sendingRatePerSecond,
   };
@@ -483,7 +486,7 @@ export class ProvisioningService {
         body: {
           tenant: { id: tenant.id, slug: tenant.slug, display_name: tenant.displayName },
           owner: { email: tenant.contactEmail, name: tenant.contactName },
-          settings: limitsBodyFor(plan),
+          settings: limitsBodyFor(plan, await aiPolicyFor(this.#deps.db, tenant)),
         },
         response: engineInternalRoutes.bootstrap.response,
         timeoutMs: 30_000,

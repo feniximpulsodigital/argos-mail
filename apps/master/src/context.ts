@@ -18,6 +18,7 @@ import { BillingLifecycle } from './billing/lifecycle.ts';
 import { PriceMigrationService } from './billing/price-migration.ts';
 import { PlanChangeService } from './billing/plan-change.ts';
 import { BillingService } from './billing/service.ts';
+import { AiControlService } from './ai/service.ts';
 import { SettingsService } from './billing/settings.ts';
 import type { Database } from './db/client.ts';
 import { tenants as tenantsTable } from './db/schema.ts';
@@ -84,6 +85,7 @@ export interface Services {
   support: SupportService;
   announcements: AnnouncementsService;
   sending: SendingService;
+  ai: AiControlService;
   mailer: Mailer;
 }
 
@@ -190,6 +192,21 @@ export function createServices(deps: ServiceDeps): Services {
     checkout,
     support: new SupportService(db, silos),
     sending: new SendingService({ db, clock, aws: deps.aws }),
+    ai: new AiControlService({
+      db,
+      clock,
+      pushLimits: (tenantId) => silos.pushLimits(tenantId),
+      onPushError: async (tenantId, error) => {
+        await alerts.open({
+          dedupeKey: `push_limits:${tenantId}`,
+          kind: 'push_limits',
+          severity: 'warning',
+          message: `Não foi possível aplicar a política de IA no silo: ${error instanceof Error ? error.message : String(error)}`,
+          tenantId,
+        });
+      },
+      openAlert: (input) => alerts.open(input),
+    }),
     mailer,
     announcements: new AnnouncementsService({
       db,

@@ -155,6 +155,24 @@ export class UsageService {
       });
   }
 
+  /** Uso de IA no dia: pedidos ao assistente e chamadas de ferramenta pelo MCP (somente incremento). */
+  async recordAi(counts: { assistant?: number; mcp?: number }): Promise<void> {
+    const date = toCalendarDate(this.#deps.clock.now());
+    const assistant = counts.assistant ?? 0;
+    const mcp = counts.mcp ?? 0;
+    await this.#deps.db
+      .insert(usageDaily)
+      .values({ date, aiAssistantRequests: assistant, mcpToolCalls: mcp })
+      .onConflictDoUpdate({
+        target: usageDaily.date,
+        set: {
+          aiAssistantRequests: sql`${usageDaily.aiAssistantRequests} + ${assistant}`,
+          mcpToolCalls: sql`${usageDaily.mcpToolCalls} + ${mcp}`,
+          updatedAt: this.#deps.clock.now(),
+        },
+      });
+  }
+
   /** Emails do mês: com excedente desligado, o limite do plano é rígido. */
   async ensureEmailQuota(adding: number): Promise<void> {
     const settings = await this.settings();

@@ -1,0 +1,2 @@
+ALTER TABLE "platform_settings" ADD COLUMN "ai" jsonb DEFAULT '{"enabled":true,"providers":[{"id":"anthropic","enabled":true,"suggested_model":"claude-opus-5-5"},{"id":"openai","enabled":true,"suggested_model":null},{"id":"gemini","enabled":true,"suggested_model":null},{"id":"openai_compatible","enabled":true,"suggested_model":null}]}'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "tenants" ADD COLUMN "ai_blocked" boolean DEFAULT false NOT NULL;

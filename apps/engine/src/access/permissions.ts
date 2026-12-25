@@ -43,6 +43,8 @@ export interface UserActor {
   ip: string | null;
   /** Suporte da plataforma agindo em nome do cliente (impersonação), com o motivo. */
   impersonator: string | null;
+  /** Canal de IA que agiu em nome do usuário ("MCP (Claude)", "Argos IA"); vai para o audit log. */
+  via?: string | null;
 }
 
 export interface ApiKeyActor {
@@ -52,6 +54,8 @@ export interface ApiKeyActor {
   workspaceId: string;
   permissions: ReadonlySet<Permission>;
   ip: string | null;
+  /** Canal de IA que usou a chave ("MCP (Cursor)"); vai para o audit log. */
+  via?: string | null;
 }
 
 export interface SystemActor {
@@ -90,9 +94,9 @@ export function can(actor: Actor, permission: Permission): boolean {
 export function actorLabel(actor: Actor): string {
   switch (actor.kind) {
     case 'user':
-      return actor.email;
+      return actor.via ? `${actor.email} via ${actor.via}` : actor.email;
     case 'api_key':
-      return `chave de API "${actor.name}"`;
+      return actor.via ? `chave de API "${actor.name}" via ${actor.via}` : `chave de API "${actor.name}"`;
     default:
       return actor.label;
   }

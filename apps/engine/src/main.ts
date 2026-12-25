@@ -91,6 +91,7 @@ const services = createServices({
   domainRegistry: masterClient ?? new LocalDomainRegistry(),
   snsVerifier: config.SNS_TOPIC_ARNS.length > 0 ? new SnsVerifier({ topicArns: config.SNS_TOPIC_ARNS }) : null,
   outbound: { allowPrivateNetworks: config.OUTBOUND_ALLOW_PRIVATE_NETWORKS },
+  aiAllowPrivateBaseUrl: config.AI_ALLOW_PRIVATE_BASE_URL,
 });
 
 const runsHttp = config.ENGINE_ROLE !== 'worker';

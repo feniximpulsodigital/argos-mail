@@ -18,6 +18,7 @@ import { signRequest, type BootstrapBody } from '@argos/shared/internal-api';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import type pg from 'pg';
+import type { ProviderFactory } from '../ai/providers/index.ts';
 import { createServices, internalAccountOf, type Services } from '../context.ts';
 import { createDatabase, migrateEngine, type Database } from '../db/client.ts';
 import { buildInternalApp } from '../internal/internal-app.ts';
@@ -140,7 +141,9 @@ export function cookieFrom(response: LightMyRequestResponse): string {
   return cookie ? `argos_session=${cookie.value}` : '';
 }
 
-export async function startEngineHarness(options: { now?: string } = {}): Promise<EngineHarness> {
+export async function startEngineHarness(
+  options: { now?: string; aiProviders?: ProviderFactory } = {},
+): Promise<EngineHarness> {
   const container = await new PostgreSqlContainer('postgres:18-alpine').start();
   const pool = createPool(container.getConnectionUri(), 10, 'argos-engine-test');
   await migrateEngine(pool);
@@ -173,6 +176,7 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
     },
     // Os webhooks das automações vão para um servidor local do teste.
     outbound: { allowPrivateNetworks: true },
+    ...(options.aiProviders ? { aiProviders: options.aiProviders } : {}),
   });
   queue.on(QUEUES.contactImport, (data) => services.imports.process((data as { import_id: string }).import_id));
   const dispatch = async (data: object) => {
@@ -206,7 +210,14 @@ export async function startEngineHarness(options: { now?: string } = {}): Promis
     version: 'test',
     services,
     cookieSecure: true,
-    rateLimits: { credentials: 10_000, publicActions: 10_000, publicPages: 10_000, v1: 10_000 },
+    rateLimits: {
+      credentials: 10_000,
+      publicActions: 10_000,
+      publicPages: 10_000,
+      v1: 10_000,
+      mcp: 10_000,
+      oauth: 10_000,
+    },
   });
   let lastStep = 0;
 

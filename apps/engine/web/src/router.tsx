@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from '@tanstack/react-router';
 import { sessionQuery } from './api.ts';
 import { Layout } from './layout.tsx';
+import { AiPage, OAuthConsentPage } from './pages/ai.tsx';
 import { ApiKeysPage } from './pages/api-keys.tsx';
 import { AuditLogPage } from './pages/audit-log.tsx';
 import { ActivatePage, LoginPage, SupportEntryPage } from './pages/auth.tsx';
@@ -28,6 +29,12 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ c
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage });
 const activateRoute = createRoute({ getParentRoute: () => rootRoute, path: '/activate', component: ActivatePage });
 const supportRoute = createRoute({ getParentRoute: () => rootRoute, path: '/suporte', component: SupportEntryPage });
+/** Consentimento OAuth das IAs (MCP): fora do layout; pede login e volta para cá. */
+const consentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/oauth/consent',
+  component: OAuthConsentPage,
+});
 
 /** Área autenticada: só com sessão completa (senha ou código + 2FA, quando ativo). */
 const appRoute = createRoute({
@@ -101,6 +108,7 @@ const messageRoute = createRoute({
   path: '/messages/$messageId',
   component: MessageDetailPage,
 });
+const aiRoute = createRoute({ getParentRoute: () => appRoute, path: '/ai', component: AiPage });
 const sendingHealthRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/sending-health',
@@ -111,6 +119,7 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   activateRoute,
   supportRoute,
+  consentRoute,
   appRoute.addChildren([
     homeRoute,
     contactsRoute,
@@ -139,6 +148,7 @@ const routeTree = rootRoute.addChildren([
     messagesRoute,
     messageRoute,
     sendingHealthRoute,
+    aiRoute,
   ]),
 ]);
 

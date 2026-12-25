@@ -1,0 +1,120 @@
+/** Textos da IA: conectar via MCP, configuração do assistente (BYOK), chat e consentimento OAuth. */
+export const aiMessages = {
+  ai: {
+    title: 'IA',
+    intro:
+      'Use o Argos Mail pela sua IA (Claude, ChatGPT, Cursor e outras, via MCP) ou pelo assistente aqui no console, com a sua chave.',
+    planDisabled: 'A IA não está disponível nesta conta. Fale com o suporte ou mude de plano.',
+    workspaceDisabled: 'A IA está desligada neste workspace.',
+    connectTitle: 'Conectar sua IA (MCP)',
+    connectIntro:
+      'Sua IA acessa este workspace com as permissões que você escolher. Ações sensíveis (enviar, ativar, excluir, importar em massa) sempre pedem a sua confirmação antes de executar.',
+    mcpUrl: 'URL do servidor MCP',
+    copy: 'Copiar',
+    copied: 'Copiado',
+    clients: {
+      claudeAi: {
+        title: 'Claude (claude.ai e app)',
+        steps:
+          'Nas configurações de conectores, adicione um conector personalizado com a URL acima. O Claude abre esta conta para você entrar e escolher as permissões.',
+      },
+      chatgpt: {
+        title: 'ChatGPT',
+        steps:
+          'Nas configurações de conectores (aplicativos), adicione um servidor MCP remoto com a URL acima e autorize com OAuth.',
+      },
+      claudeCode: {
+        title: 'Claude Code',
+        steps: 'No terminal, rode o comando abaixo e depois /mcp para entrar:',
+      },
+      cursor: {
+        title: 'Cursor, n8n e outros clientes com chave',
+        steps:
+          'Crie uma chave de API em "Chaves de API" com só as permissões necessárias e use como cabeçalho Authorization:',
+      },
+    },
+    connectionsTitle: 'Conexões autorizadas',
+    connectionsEmpty: 'Nenhuma IA conectada por OAuth ainda.',
+    connection: {
+      client: 'Cliente',
+      permissions: 'Permissões',
+      created: 'Conectada em',
+      lastUsed: 'Último uso',
+      never: 'Nunca',
+      revoke: 'Desconectar',
+    },
+    settingsTitle: 'Assistente no console',
+    settingsIntro:
+      'O assistente usa a sua própria chave do provedor (o custo do modelo fica com você). A chave é guardada cifrada e nunca aparece de novo.',
+    enabled: 'IA ligada neste workspace (MCP e assistente)',
+    provider: 'Provedor',
+    providerNone: 'Escolha…',
+    providers: {
+      anthropic: 'Claude (Anthropic)',
+      openai: 'OpenAI',
+      gemini: 'Google Gemini',
+      openai_compatible: 'Compatível com OpenAI (Groq, Together, Ollama…)',
+    },
+    apiKey: 'Chave de API do provedor',
+    apiKeyHint: 'Cadastrada: {{hint}}. Deixe em branco para manter.',
+    apiKeyEmpty: 'Nenhuma chave cadastrada.',
+    removeKey: 'Remover chave',
+    baseUrl: 'URL base',
+    baseUrlHint: 'Endereço da API compatível com OpenAI, por exemplo https://api.groq.com/openai/v1.',
+    model: 'Modelo',
+    modelSuggested: 'Sugerido pela plataforma: {{model}}',
+    modelAuto: 'Usar o sugerido',
+    modelLoadHint: 'Salve a chave para carregar a lista de modelos da sua conta.',
+    modelsError: 'Não foi possível listar os modelos: {{error}}',
+    save: 'Salvar configuração',
+  },
+  assistant: {
+    open: 'Argos IA',
+    close: 'Fechar',
+    title: 'Argos IA',
+    newConversation: 'Nova conversa',
+    history: 'Conversas',
+    empty: 'Peça para buscar contatos, montar um segmento, rascunhar um template ou preparar uma campanha.',
+    placeholder: 'Escreva o que você precisa…',
+    send: 'Enviar',
+    thinking: 'Pensando…',
+    generate: 'Tarefa de criação (mais cuidado, mais lento)',
+    notConfigured: 'Configure o provedor e a chave em IA para usar o assistente.',
+    configure: 'Configurar',
+    toolCall: 'Usou: {{name}}',
+    toolError: 'Falhou: {{name}}',
+    deleteConversation: 'Excluir conversa',
+    card: {
+      title: 'Confirmação necessária',
+      confirm: 'Confirmar',
+      reject: 'Recusar',
+      expires: 'Vale até {{time}}',
+      states: {
+        pending: 'Aguardando você',
+        confirmed: 'Confirmada e executada',
+        rejected: 'Recusada',
+        failed: 'Confirmada, mas falhou',
+        expired: 'Expirou',
+      },
+    },
+    actions: {
+      send_broadcast: 'Enviar campanha',
+      send_transactional: 'Enviar email transacional',
+      activate_automation: 'Ativar automação',
+      delete_contact: 'Excluir contato',
+      import_contacts: 'Importar contatos',
+    },
+  },
+  consent: {
+    title: 'Conectar {{client}} ao Argos Mail',
+    intro: '{{client}} quer acessar um workspace em seu nome. Depois da conexão, você volta para {{host}}.',
+    workspace: 'Workspace',
+    permissions: 'O que a IA pode fazer',
+    permissionsHint:
+      'Só aparecem as permissões que você tem. Ações sensíveis continuam pedindo confirmação a cada vez.',
+    approve: 'Permitir acesso',
+    deny: 'Cancelar',
+    none: 'Escolha ao menos uma permissão.',
+    invalid: 'Este pedido de conexão é inválido ou expirou. Volte à sua IA e tente de novo.',
+  },
+} as const;

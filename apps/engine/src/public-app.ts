@@ -2,6 +2,7 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyRateLimit from '@fastify/rate-limit';
 import { registerSpaAndProblems } from '@argos/server-kit';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { registerAiRoutes } from './ai/routes.ts';
 import { registerConsoleRoutes } from './console/routes.ts';
 import type { Services } from './context.ts';
 import { registerSessionHook } from './http/actor.ts';
@@ -31,9 +32,20 @@ export interface RateLimits {
   publicPages: number;
   /** API `/v1` (por chave de API ou sessão). */
   v1: number;
+  /** Servidor MCP (por token). */
+  mcp: number;
+  /** Endpoints OAuth: autorização, token, registro e revogação (por IP). */
+  oauth: number;
 }
 
-export const DEFAULT_RATE_LIMITS: RateLimits = { credentials: 10, publicActions: 10, publicPages: 60, v1: 600 };
+export const DEFAULT_RATE_LIMITS: RateLimits = {
+  credentials: 10,
+  publicActions: 10,
+  publicPages: 60,
+  v1: 600,
+  mcp: 300,
+  oauth: 30,
+};
 
 /** Servidor público do engine: console, API /v1 e páginas públicas (atrás do Traefik). */
 export async function buildPublicApp(options: PublicAppOptions): Promise<FastifyInstance> {
@@ -41,7 +53,22 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
   const app = Fastify({ logger: options.logger ?? false, trustProxy: true, routerOptions: { maxParamLength: 1000 } });
   await registerSpaAndProblems(app, {
     webRoot: options.webRoot,
-    apiPrefixes: ['/v1/', '/internal/', '/mcp', '/console-api/', '/public/', '/p/', '/t/', '/webhooks/'],
+    // `/oauth/consent` fica com o console (SPA); os endpoints do servidor de autorização, não.
+    apiPrefixes: [
+      '/v1/',
+      '/internal/',
+      '/mcp',
+      '/console-api/',
+      '/public/',
+      '/p/',
+      '/t/',
+      '/webhooks/',
+      '/.well-known/',
+      '/oauth/authorize',
+      '/oauth/token',
+      '/oauth/register',
+      '/oauth/revoke',
+    ],
   });
   await app.register(fastifyCookie);
   await app.register(fastifyRateLimit, { global: false });
@@ -58,6 +85,11 @@ export async function buildPublicApp(options: PublicAppOptions): Promise<Fastify
     registerV1Routes(app, services, limits.v1);
     registerPublicPages(app, services, { actions: limits.publicActions, pages: limits.publicPages });
     registerSendingPublicRoutes(app, services);
+    registerAiRoutes(app, services, {
+      version: options.version,
+      mcpPerMinute: limits.mcp,
+      oauthPerMinute: limits.oauth,
+    });
   }
   return app;
 }

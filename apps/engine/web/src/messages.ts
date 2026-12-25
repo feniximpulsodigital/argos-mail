@@ -1,3 +1,4 @@
+import { aiMessages } from './messages-ai.ts';
 import { broadcastMessages } from './messages-broadcasts.ts';
 import { intelligenceMessages } from './messages-intelligence.ts';
 import { sendingMessages } from './messages-sending.ts';
@@ -46,6 +47,7 @@ export const messages = {
         transactional: 'Transacional',
         messages: 'Mensagens',
         sendingHealth: 'Saúde do envio',
+        ai: 'IA',
       },
       activate: {
         title: 'Ative sua conta',
@@ -472,6 +474,7 @@ export const messages = {
       ...sendingMessages,
       ...broadcastMessages,
       ...intelligenceMessages,
+      ...aiMessages,
     },
   },
 } as const;

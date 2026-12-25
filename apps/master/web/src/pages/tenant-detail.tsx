@@ -15,6 +15,7 @@ import {
 } from '../components.tsx';
 import { formatBRL, formatDateTime, formatDocument } from '../format.ts';
 import { TenantBilling } from './tenant-billing.tsx';
+import { TenantAiSection } from './ai.tsx';
 import { TenantSending } from './tenant-sending.tsx';
 
 function BillingSummary({ tenant }: { tenant: TenantDetail }) {
@@ -289,6 +290,7 @@ export function TenantDetailPage() {
         </Section>
 
         {data.silo && <TenantSending tenantId={data.id} />}
+        {data.silo && <TenantAiSection tenantId={data.id} />}
 
         <Section
           title={t('tenantDetail.provisioning')}

@@ -568,3 +568,76 @@ describe('migrar assinantes para o preço novo', () => {
     expect(subscription?.value).toBe(997);
   });
 });
+
+describe('IA (catálogo, chave geral e bloqueio por cliente)', () => {
+  const limitsOf = async (tenantId: string) => {
+    const [silo] = await h.db.select().from(silos).where(eq(silos.tenantId, tenantId));
+    return h.engines.received.get(`limits:${silo?.projectName ?? ''}`) as
+      | { features: { ai_enabled: boolean }; ai?: { providers: { id: string; suggested_model: string | null }[] } }
+      | undefined;
+  };
+
+  it('o silo recebe o catálogo; a chave geral e o bloqueio do cliente desligam a IA nele', async () => {
+    const { tenant } = await activeTenant('loja-ia');
+    const settings = await owner.request('GET', '/api/settings/ai');
+    const catalog = settings.json<{ enabled: boolean; providers: { id: string }[] }>();
+    expect(catalog.enabled).toBe(true);
+    expect(catalog.providers.find((p) => p.id === 'anthropic')).toEqual({
+      id: 'anthropic',
+      enabled: true,
+      suggested_model: 'claude-opus-5-5',
+    });
+
+    const off = await owner.request('PUT', '/api/settings/ai', { ...settings.json<object>(), enabled: false });
+    expect(off.statusCode, off.body).toBe(200);
+    const pushed = await limitsOf(tenant.id);
+    expect(pushed?.features.ai_enabled).toBe(false);
+    expect(pushed?.ai?.providers.map((p) => p.id)).toContain('anthropic');
+    await owner.request('PUT', '/api/settings/ai', { ...settings.json<object>(), enabled: true });
+    expect((await limitsOf(tenant.id))?.features.ai_enabled).toBe(true);
+
+    const block = await owner.request('PUT', `/api/tenants/${tenant.id}/ai`, {
+      blocked: true,
+      reason: 'uso abusivo do MCP',
+    });
+    expect(block.statusCode, block.body).toBe(200);
+    expect(block.json()).toMatchObject({ blocked: true });
+    expect((await limitsOf(tenant.id))?.features.ai_enabled).toBe(false);
+    const unblock = await owner.request('PUT', `/api/tenants/${tenant.id}/ai`, { blocked: false, reason: 'resolvido' });
+    expect(unblock.json()).toMatchObject({ blocked: false });
+    expect((await limitsOf(tenant.id))?.features.ai_enabled).toBe(true);
+  });
+
+  it('consumo de IA muito acima da média abre alerta', async () => {
+    const { tenant } = await activeTenant('loja-ia-pico');
+    const base = { emailsSent: 0, contactsTotal: 0, workspaces: 1, members: 1, bounces: 0, complaints: 0 };
+    for (let day = 11; day <= 17; day += 1) {
+      await h.db.insert(usageDaily).values({
+        tenantId: tenant.id,
+        date: `2026-12-${String(day)}`,
+        ...base,
+        aiAssistantRequests: 20,
+        mcpToolCalls: 30,
+      });
+    }
+    await h.db.insert(usageDaily).values({
+      tenantId: tenant.id,
+      date: '2026-12-18',
+      ...base,
+      aiAssistantRequests: 100,
+      mcpToolCalls: 200,
+    });
+    await h.services.ai.checkSpike(tenant.id, '2026-12-18');
+    expect(await openAlerts('ai_usage_spike', tenant.id)).toHaveLength(0); // 300 < mínimo de 500
+
+    await h.db
+      .update(usageDaily)
+      .set({ mcpToolCalls: 2000 })
+      .where(and(eq(usageDaily.tenantId, tenant.id), eq(usageDaily.date, '2026-12-18')));
+    await h.services.ai.checkSpike(tenant.id, '2026-12-18');
+    expect(await openAlerts('ai_usage_spike', tenant.id)).toHaveLength(1);
+
+    const view = await owner.request('GET', `/api/tenants/${tenant.id}/ai`);
+    expect(view.json()).toMatchObject({ totals: { assistant_requests: 240, mcp_tool_calls: 2210 } });
+  });
+});

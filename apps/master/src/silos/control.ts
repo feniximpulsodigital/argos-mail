@@ -17,6 +17,7 @@ import type { SecretBox } from '@argos/server-kit';
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { plans, silos, tenants } from '../db/schema.ts';
+import { aiPolicyFor } from '../ai/service.ts';
 import { limitsBodyFor } from '../provisioning/service.ts';
 import type { ServersService } from '../servers/service.ts';
 
@@ -104,12 +105,12 @@ export class SiloControl {
     const silo = await this.#silo(tenantId);
     if (!silo?.internalUrl) return;
     const [row] = await this.#deps.db
-      .select({ plan: plans })
+      .select({ plan: plans, aiBlocked: tenants.aiBlocked })
       .from(tenants)
       .innerJoin(plans, eq(plans.id, tenants.planId))
       .where(eq(tenants.id, tenantId));
     if (!row) return;
-    await this.#call(silo, 'limits', limitsBodyFor(row.plan));
+    await this.#call(silo, 'limits', limitsBodyFor(row.plan, await aiPolicyFor(this.#deps.db, row)));
   }
 
   /** Link de uso único (15 min) para o suporte entrar no console do cliente (seção 3.5). */

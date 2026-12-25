@@ -146,19 +146,63 @@ export function postOutbound(
   headers: Record<string, string>,
   options: { policy: OutboundPolicy; timeoutMs?: number },
 ): Promise<OutboundResponse> {
+  return requestOutbound('POST', raw, body, headers, options).then(({ status, body: text }) => {
+    if (status >= 200 && status < 300) return { status, body: text.slice(0, MAX_RESPONSE_BYTES) };
+    const retryable = status >= 500 || status === 429 || status === 408;
+    throw new OutboundError(`O destino respondeu ${String(status)}.`, retryable, status);
+  });
+}
+
+/** GET de um JSON pequeno (documento de metadados de cliente OAuth, por exemplo). */
+export async function getOutboundJson(
+  raw: string,
+  options: { policy: OutboundPolicy; timeoutMs?: number; maxBytes?: number },
+): Promise<unknown> {
+  const response = await requestOutbound('GET', raw, null, { accept: 'application/json' }, options);
+  if (response.status < 200 || response.status >= 300) {
+    throw new OutboundError(`O destino respondeu ${String(response.status)}.`, response.status >= 500, response.status);
+  }
+  if (response.truncated) throw new OutboundError('Resposta grande demais.', false);
+  try {
+    return JSON.parse(response.body) as unknown;
+  } catch {
+    throw new OutboundError('A resposta não é um JSON válido.', false);
+  }
+}
+
+interface RawResponse {
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+  truncated: boolean;
+}
+
+/**
+ * Requisição HTTP(S) a uma URL informada pelo cliente: só endereços públicos (conferidos na
+ * resolução do DNS, contra DNS rebinding), sem seguir redirecionamentos, com tempo e tamanho
+ * máximos. Qualquer status volta como resposta; falha de rede vira `OutboundError`.
+ */
+export function requestOutbound(
+  method: string,
+  raw: string,
+  body: string | null,
+  headers: Record<string, string>,
+  options: { policy: OutboundPolicy; timeoutMs?: number; maxBytes?: number },
+): Promise<RawResponse> {
   let url: URL;
   try {
     url = checkOutboundUrl(raw, options.policy);
   } catch (error) {
     return Promise.reject(error instanceof Error ? error : new OutboundError(String(error), false));
   }
+  const maxBytes = options.maxBytes ?? MAX_RESPONSE_BYTES;
   const client = url.protocol === 'https:' ? https : http;
   return new Promise((resolve, reject) => {
     const request = client.request(
       url,
       {
-        method: 'POST',
-        headers: { ...headers, 'content-length': Buffer.byteLength(body).toString() },
+        method,
+        headers: body === null ? headers : { ...headers, 'content-length': Buffer.byteLength(body).toString() },
         lookup: safeLookup(options.policy) as unknown as typeof dnsLookup,
         timeout: options.timeoutMs ?? 10_000,
       },
@@ -166,18 +210,21 @@ export function postOutbound(
         const chunks: Buffer[] = [];
         let size = 0;
         response.on('data', (chunk: Buffer) => {
-          if (size < MAX_RESPONSE_BYTES) chunks.push(chunk);
+          if (size < maxBytes) chunks.push(chunk);
           size += chunk.length;
         });
         response.on('end', () => {
-          const status = response.statusCode ?? 0;
-          const text = Buffer.concat(chunks).toString('utf8').slice(0, MAX_RESPONSE_BYTES);
-          if (status >= 200 && status < 300) {
-            resolve({ status, body: text });
-            return;
+          const responseHeaders: Record<string, string> = {};
+          for (const [name, value] of Object.entries(response.headers)) {
+            if (typeof value === 'string') responseHeaders[name] = value;
+            else if (Array.isArray(value)) responseHeaders[name] = value.join(', ');
           }
-          const retryable = status >= 500 || status === 429 || status === 408;
-          reject(new OutboundError(`O destino respondeu ${String(status)}.`, retryable, status));
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: responseHeaders,
+            body: Buffer.concat(chunks).toString('utf8').slice(0, maxBytes),
+            truncated: size > maxBytes,
+          });
         });
         response.on('error', (error) => {
           reject(new OutboundError(`Falha ao ler a resposta: ${error.message}`, true));
@@ -192,6 +239,31 @@ export function postOutbound(
       else if (error.code === 'EBLOCKED') reject(new OutboundError(error.message, false));
       else reject(new OutboundError(`Falha de conexão: ${error.message}`, true));
     });
-    request.end(body);
+    request.end(body ?? undefined);
   });
+}
+
+/**
+ * `fetch` com a mesma proteção SSRF, para SDKs que aceitam um `fetch` próprio (provedor de IA
+ * compatível com OpenAI numa URL informada pelo cliente). Lê a resposta inteira (sem streaming).
+ */
+export function safeFetch(policy: OutboundPolicy, options: { timeoutMs?: number; maxBytes?: number } = {}) {
+  return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const request = new Request(input, init);
+    const headers: Record<string, string> = {};
+    request.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+    const body = request.body ? await request.text() : null;
+    const response = await requestOutbound(request.method, request.url, body, headers, {
+      policy,
+      timeoutMs: options.timeoutMs ?? 120_000,
+      maxBytes: options.maxBytes ?? 8 * 1024 * 1024,
+    });
+    if (response.truncated) throw new OutboundError('Resposta grande demais.', false);
+    return new Response(response.status === 204 ? null : response.body, {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
 }

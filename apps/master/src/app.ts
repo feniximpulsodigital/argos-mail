@@ -6,6 +6,7 @@ import { registerSpaAndProblems, type SecretBox } from '@argos/server-kit';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { registerPublicRoutes } from './billing/public-routes.ts';
+import { registerAiRoutes } from './ai/routes.ts';
 import { registerBillingRoutes } from './billing/routes.ts';
 import type { Services } from './context.ts';
 import type { Database } from './db/client.ts';
@@ -64,6 +65,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
   registerUserRoutes(app, services.users);
   registerSupportRoutes(app, services.support);
   registerSendingRoutes(app, services.sending);
+  registerAiRoutes(app, services.ai);
   registerAnnouncementRoutes(app, services.announcements);
   registerPlanRoutes(app, services.plans);
   registerTenantRoutes(app, services.tenants);
@@ -96,6 +98,7 @@ export async function buildMasterApp(options: MasterAppOptions): Promise<Fastify
     billing: services.billing,
     sending: services.sending,
     mailer: services.mailer,
+    ai: services.ai,
   });
 
   return app;

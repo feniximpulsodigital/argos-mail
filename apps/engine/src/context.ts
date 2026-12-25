@@ -19,6 +19,8 @@ import { Suppressions } from './contacts/suppression.ts';
 import type { Database } from './db/client.ts';
 import { QUEUES, type JobQueue } from './jobs/queue.ts';
 import { BroadcastsService } from './broadcasts/service.ts';
+import { AiService } from './ai/service.ts';
+import { defaultProviderFactory, type ProviderFactory } from './ai/providers/index.ts';
 import { AutomationsService } from './automations/service.ts';
 import { Signals } from './automations/signals.ts';
 import { EventsService } from './events/service.ts';
@@ -70,6 +72,10 @@ export interface ServiceDeps {
   fetch?: typeof fetch;
   /** Chamadas a URLs do cliente (webhook das automações): redes privadas só em dev/testes. */
   outbound?: OutboundPolicy;
+  /** Provedores de IA do assistente (os testes usam um provedor roteirizado). */
+  aiProviders?: ProviderFactory;
+  /** URL base de provedor de IA em rede privada (Ollama local): liberação explícita do dono. */
+  aiAllowPrivateBaseUrl?: boolean;
 }
 
 export function createServices(deps: ServiceDeps) {
@@ -156,7 +162,20 @@ export function createServices(deps: ServiceDeps) {
     outbound: deps.outbound ?? { allowPrivateNetworks: false },
   });
   signals.attach(automations);
-  return {
+  const outbound = deps.outbound ?? { allowPrivateNetworks: false };
+  const ai = new AiService({
+    db,
+    clock,
+    keys,
+    usage,
+    workspaces,
+    publicUrl,
+    outbound,
+    allowPrivateBaseUrl: deps.aiAllowPrivateBaseUrl ?? false,
+    providers:
+      deps.aiProviders ?? defaultProviderFactory({ allowPrivateNetworks: deps.aiAllowPrivateBaseUrl ?? false }),
+  });
+  const services = {
     db,
     clock,
     keys,
@@ -218,7 +237,10 @@ export function createServices(deps: ServiceDeps) {
     segments,
     events: new EventsService({ db, clock, usage, signals }),
     automations,
+    ai,
   };
+  ai.attach(services);
+  return services;
 }
 
 export type Services = ReturnType<typeof createServices>;

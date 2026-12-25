@@ -106,6 +106,24 @@ export const planFeaturesSchema = z.object({
 });
 export type PlanFeatures = z.infer<typeof planFeaturesSchema>;
 
+/** Provedores de IA do assistente embutido (o cliente usa a própria chave). */
+export const AI_PROVIDER_IDS = ['anthropic', 'openai', 'gemini', 'openai_compatible'] as const;
+export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
+
+/** Catálogo de IA definido no master: provedores habilitados e o modelo sugerido de cada um. */
+export const aiPolicySchema = z.object({
+  providers: z
+    .array(
+      z.object({
+        id: z.enum(AI_PROVIDER_IDS),
+        enabled: z.boolean(),
+        suggested_model: z.string().trim().min(1).max(200).nullable(),
+      }),
+    )
+    .max(10),
+});
+export type AiPolicy = z.infer<typeof aiPolicySchema>;
+
 export const limitsBodySchema = z.object({
   plan: z.object({ id: z.uuid(), name: z.string().min(1) }),
   limits: planLimitsSchema,
@@ -114,6 +132,8 @@ export const limitsBodySchema = z.object({
   overage_enabled: z.boolean(),
   /** Envios por segundo definidos pelo master para este cliente. */
   sending_rate_per_second: z.number().positive(),
+  /** Catálogo de IA (opcional: silos antigos e dev sem master usam o padrão do engine). */
+  ai: aiPolicySchema.optional(),
 });
 export type LimitsBody = z.infer<typeof limitsBodySchema>;
 

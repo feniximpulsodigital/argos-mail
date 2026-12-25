@@ -25,6 +25,7 @@ import type { BillingService } from '../billing/service.ts';
 import type { AlertsService } from './alerts.ts';
 import type { SendingService } from '../sending/service.ts';
 import type { Mailer } from '../mail/mailer.ts';
+import type { AiControlService } from '../ai/service.ts';
 
 const OPEN_PAYMENT = new Set(['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS']);
 
@@ -46,6 +47,8 @@ export interface HeartbeatDeps {
   sending?: SendingService;
   /** Retransmite os emails de sistema dos silos (identidade da plataforma). */
   mailer?: Mailer;
+  /** Alerta de consumo de IA fora do padrão a cada relatório de uso. */
+  ai?: Pick<AiControlService, 'checkSpike'>;
   /** Emails de sistema por silo a cada 10 minutos (padrão 200). */
   systemEmailsPer10Minutes?: number;
 }
@@ -138,6 +141,7 @@ export async function registerInternalRoutes(app: FastifyInstance, deps: Heartbe
         .insert(usageDaily)
         .values({ tenantId: silo.tenantId, date: usage.date, ...values })
         .onConflictDoUpdate({ target: [usageDaily.tenantId, usageDaily.date], set: values });
+      await deps.ai?.checkSpike(silo.tenantId, usage.date);
       return { ok: true as const };
     });
     // Resumo de cobrança mostrado ao cliente no console (só leitura; sem dados de cartão).
